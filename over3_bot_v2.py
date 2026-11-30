@@ -18,7 +18,7 @@ PREV_DIGIT_MAX = 9              # PREV_DIGIT_MIN and PREV_DIGIT_MAX (5 to 9)
 LEAST_PCT_DIFF_MIN = 0.1        # Minimum percentage difference between 1st least and 2nd least appearing digits
 
 # --- MOST DIGIT CONFIGURATION & SPREAD FILTER ---
-MOST_DIGIT_MIN = 0              # 1st and 2nd most appearing digits must be between
+MOST_DIGIT_MIN = 4              # 1st and 2nd most appearing digits must be between
 MOST_DIGIT_MAX = 9              # MOST_DIGIT_MIN and MOST_DIGIT_MAX (4 to 9)
 MOST_PCT_DIFF_MIN = 0.1         # Minimum percentage difference between 1st and 2nd most appearing digits
 
