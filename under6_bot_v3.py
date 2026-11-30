@@ -9,7 +9,7 @@ from selenium.webdriver.common.action_chains import ActionChains
 
 # --- STRATEGY CONFIGURATION ---
 ENTRY_THRESHOLD = 12.7          # Digits 8 and 9 must both be BELOW this percentage
-TARGET_ENTRY_DIGITS = [8, 9]    # Valid entry digits to trade when conditions are met
+TARGET_ENTRY_DIGITS = [8]    # Valid entry digits to trade when conditions are met
 
 PREV_DIGIT_MIN = 0              # The 2nd-to-last quote digit must be between
 PREV_DIGIT_MAX = 9              # PREV_DIGIT_MIN and PREV_DIGIT_MAX (0 to 4)
@@ -33,7 +33,7 @@ ADX_MAX = 50.0
 
 # --- MACD HISTOGRAM CONFIGURATION (read from the TradingView/chart tab) ---
 USE_MACD = True                 # Set to False to ignore MACD completely
-MACD_MIN = -0.7                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
+MACD_MIN = -70                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
 MACD_MAX = 0.0
 
 TV_CHECK_INTERVAL = 15.0        # Seconds between chart tab checks (CHOP + CCI + ADX + MACD read together)
