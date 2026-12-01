@@ -19,7 +19,7 @@ LEAST_PCT_DIFF_MIN = 0.1        # Min % difference between 1st least and 2nd lea
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
 CHOP_MIN = 42.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
-CHOP_MAX = 60.0
+CHOP_MAX = 70.0
 
 # --- CCI CONFIGURATION (read from the TradingView/chart tab) ---
 USE_CCI = True                  # Set to False to ignore CCI completely
