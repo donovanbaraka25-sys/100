@@ -23,17 +23,17 @@ MOST_DIGIT_MAX = 9              # MOST_DIGIT_MIN and MOST_DIGIT_MAX (4 to 9)
 MOST_PCT_DIFF_MIN = 0.1         # Minimum percentage difference between 1st and 2nd most appearing digits
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
-CHOP_MIN = 35.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
-CHOP_MAX = 60.0
+CHOP_MIN = 42.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
+CHOP_MAX = 65.0
 
 # --- CCI CONFIGURATION (read from the TradingView/chart tab) ---
 USE_CCI = True                  # Set to False to ignore CCI completely
-CCI_MIN = 50.0                  # CCI must be between CCI_MIN and CCI_MAX (inclusive)
+CCI_MIN = 70.0                  # CCI must be between CCI_MIN and CCI_MAX (inclusive)
 CCI_MAX = 160.0                 # Adjust range as needed
 
 # --- ADX CONFIGURATION (read from the TradingView/chart tab) ---
 USE_ADX = True                  # Set to False to ignore ADX completely
-ADX_MIN = 20.0                  # ADX must be between ADX_MIN and ADX_MAX (inclusive)
+ADX_MIN = 25.0                  # ADX must be between ADX_MIN and ADX_MAX (inclusive)
 ADX_MAX = 50.0
 
 # --- MACD HISTOGRAM CONFIGURATION (read from the TradingView/chart tab) ---
