@@ -15,7 +15,7 @@ PREV_DIGIT_MIN = 0              # The 2nd-to-last quote digit must be between
 PREV_DIGIT_MAX = 9              # PREV_DIGIT_MIN and PREV_DIGIT_MAX (0 to 4)
 
 # --- LEAST DIGIT SPREAD/DIFFERENCE FILTER ---
-LEAST_PCT_DIFF_MIN = 0.1        # Min % difference between 1st least and 2nd least appearing digits (> 0.2%)
+LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd least appearing digits (> 0.2%)
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
 CHOP_MIN = 37.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
