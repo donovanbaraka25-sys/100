@@ -33,8 +33,8 @@ ADX_MAX = 50.0
 
 # --- MACD HISTOGRAM CONFIGURATION (read from the TradingView/chart tab) ---
 USE_MACD = True                 # Set to False to ignore MACD completely
-MACD_MIN = -0.7                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
-MACD_MAX = 0.0
+MACD_MIN = -70.0                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
+MACD_MAX = -5.0
 
 TV_CHECK_INTERVAL = 15.0        # Seconds between chart tab checks (CHOP + CCI + ADX + MACD read together)
 TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]   # URL fragments that identify the chart tab
