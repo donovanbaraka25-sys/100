@@ -29,17 +29,17 @@ CHOP_MAX = 65.0
 # --- CCI CONFIGURATION (read from the TradingView/chart tab) ---
 USE_CCI = True                  # Set to False to ignore CCI completely
 CCI_MIN = 70.0                  # CCI must be between CCI_MIN and CCI_MAX (inclusive)
-CCI_MAX = 160.0                 # Adjust range as needed
+CCI_MAX = 180.0                 # Adjust range as needed
 
 # --- ADX CONFIGURATION (read from the TradingView/chart tab) ---
 USE_ADX = True                  # Set to False to ignore ADX completely
-ADX_MIN = 25.0                  # ADX must be between ADX_MIN and ADX_MAX (inclusive)
+ADX_MIN = 20.0                  # ADX must be between ADX_MIN and ADX_MAX (inclusive)
 ADX_MAX = 50.0
 
 # --- MACD HISTOGRAM CONFIGURATION (read from the TradingView/chart tab) ---
 USE_MACD = True                 # Set to False to ignore MACD completely
 MACD_MIN = 0.0                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
-MACD_MAX = 70.0
+MACD_MAX = 7.0
 
 TV_CHECK_INTERVAL = 15.0        # Seconds between chart tab checks (CHOP + CCI + ADX + MACD read together)
 TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]   # URL fragments that identify the chart tab
