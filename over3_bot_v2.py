@@ -23,13 +23,13 @@ MOST_DIGIT_MAX = 9              # MOST_DIGIT_MIN and MOST_DIGIT_MAX (4 to 9)
 MOST_PCT_DIFF_MIN = 0.0         # Minimum percentage difference between 1st and 2nd most appearing digits
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
-CHOP_MIN = 47.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
+CHOP_MIN = 48.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
 CHOP_MAX = 70.0
 
 # --- CCI CONFIGURATION (read from the TradingView/chart tab) ---
 USE_CCI = True                  # Set to False to ignore CCI completely
-CCI_MIN = 50.0                  # CCI must be between CCI_MIN and CCI_MAX (inclusive)
-CCI_MAX = 260.0                 # Adjust range as needed
+CCI_MIN = 60.0                  # CCI must be between CCI_MIN and CCI_MAX (inclusive)
+CCI_MAX = 160.0                 # Adjust range as needed
 
 # --- ADX CONFIGURATION (read from the TradingView/chart tab) ---
 USE_ADX = True                  # Set to False to ignore ADX completely
@@ -342,7 +342,8 @@ contract_state = {
 
 # --- OVER 3 CONTRACT CHECK / AUTO-SET ---
 proposal_state = {}              # latest proposal per contract type: {"DIGITOVER": {"barrier": "3", "time": ...}}
-setup_state = {"last_attempt": 0.0}
+setup_state = {"last_attempt": 0.0, "running": False}
+setup_state_lock = threading.Lock()
 
 
 def contract_is_over_3():
@@ -365,28 +366,38 @@ def contract_is_over_3():
 # If `scope` is given (e.g. "Last digit prediction"), the element must sit inside a panel that contains that
 # text (so "3" can't match chart axis numbers). Returns the clickable element (the Python side clicks it).
 FIND_TEXT_JS = """
-const label = arguments[0];
-const scope = (arguments[1] || '').toLowerCase();
-const visible = e => e.getClientRects().length > 0;
-const ownText = e => Array.from(e.childNodes).filter(n => n.nodeType === 3)
-    .map(n => n.textContent).join('').trim();
-const all = Array.from(document.querySelectorAll('button, [role], label, input, div, span, p'));
-let cands = all.filter(e => visible(e) &&
-    (ownText(e) === label || ((e.innerText || '').trim() === label && e.children.length <= 1)));
-if (scope) {
-    cands = cands.filter(e => {
-        let n = e.parentElement;
-        for (let i = 0; i < 10 && n; i++, n = n.parentElement) {
-            const t = (n.innerText || '').toLowerCase();
-            if (t.length > 800) return false;
-            if (t.includes(scope)) return true;
-        }
-        return false;
-    });
+const label = (arguments[0] || '').trim();
+const scope = (arguments[1] || '').trim().toLowerCase();
+const visible = e => !!e && e.getClientRects().length > 0;
+const norm = e => (e.innerText || e.textContent || '').replace(/\\s+/g, ' ').trim();
+const clickableSelector = 'button, [role="button"], [role="tab"], [role="radio"], label';
+
+function inScope(el) {
+    if (!scope) return true;
+    let node = el;
+    for (let i = 0; i < 12 && node; i++, node = node.parentElement) {
+        const text = norm(node).toLowerCase();
+        if (text.length > 800) return false;
+        if (text.includes(scope)) return true;
+    }
+    return false;
 }
-if (!cands.length) return null;
-const el = cands[0];
-return el.closest('button, [role="button"], [role="tab"], [role="radio"], label') || el;
+
+// Prefer actual controls with an exact visible label; this avoids clicking a
+// chart/statistic that happens to contain the same digit or word.
+let controls = Array.from(document.querySelectorAll(clickableSelector))
+    .filter(el => visible(el) && norm(el) === label && inScope(el));
+if (controls.length) {
+    controls.sort((a, b) => norm(a).length - norm(b).length);
+    return controls[0];
+}
+
+// Fallback for custom React controls whose clickable wrapper has no semantic role.
+const leaves = Array.from(document.querySelectorAll('div, span, p'))
+    .filter(el => visible(el) && norm(el) === label && inScope(el));
+if (!leaves.length) return null;
+const el = leaves[0];
+return el.closest(clickableSelector) || el;
 """
 
 # Debug helper: returns the HTML around the "Last digit prediction" header so we can see how the digits are built.
@@ -477,28 +488,53 @@ def ensure_over_3(driver):
     if not type_clicked:
         return False, f"couldn't find the {CONTRACT_BUTTON_LABEL} button on the page"
 
-    # Give DTrader time to redraw the digit grid after switching Over/Over.
-    # (The waits are outside driver_lock so the listener thread can keep reading proposals.)
-    time.sleep(1.0)
-    if wait_for_over_3(t0, timeout=0.2):
+    # Do not hold driver_lock while the page redraws or proposals arrive.
+    if wait_for_over_3(t0, timeout=0.8):
         return True, f"set to {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}"
 
     other = "4" if str(REQUIRED_BARRIER) != "4" else "5"
     for attempt in range(1, 4):
         t1 = time.time()
-        with driver_lock:
-            if attempt == 2:
-                # Bounce off another digit in case the barrier was already selected (a repeat click sends nothing new)
+        if attempt == 2:
+            # Bounce off another digit in case the barrier was already selected
+            # (a repeat click may not send a fresh proposal).
+            with driver_lock:
                 click_by_text(driver, other, "Last digit prediction")
-                time.sleep(0.5)
-                t1 = time.time()
+            time.sleep(0.2)
+            t1 = time.time()
+        with driver_lock:
             digit_clicked = click_by_text(driver, str(REQUIRED_BARRIER), "Last digit prediction")
         if not digit_clicked:
             time.sleep(0.5)
             continue
-        if wait_for_over_3(t1, timeout=2.5):
+        if wait_for_over_3(t1, timeout=1.0):
             return True, f"set to {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}"
     return False, f"clicked {CONTRACT_BUTTON_LABEL} but couldn't get digit {REQUIRED_BARRIER} confirmed by DTrader"
+
+
+def schedule_over_3_setup(driver):
+    """Run the slow contract UI setup outside the tick-processing loop."""
+    now = time.time()
+    with setup_state_lock:
+        if setup_state["running"]:
+            return False
+        if now - setup_state["last_attempt"] <= SETUP_RETRY_SECONDS:
+            return False
+        setup_state["last_attempt"] = now
+        setup_state["running"] = True
+
+    def run_setup():
+        try:
+            ok, message = ensure_over_3(driver)
+            print(f"\n[⚙] Setting contract to Over {REQUIRED_BARRIER}: {'✓' if ok else '✗'} {message}")
+        except Exception as exc:
+            print(f"\n[⚙] Contract setup failed: {str(exc)[:120]}")
+        finally:
+            with setup_state_lock:
+                setup_state["running"] = False
+
+    threading.Thread(target=run_setup, daemon=True).start()
+    return True
 
 
 def start_performance_log_listener(driver):
@@ -617,35 +653,56 @@ def extract_all_digit_percentages(driver):
 
 
 def list_purchase_buttons(driver):
-    """Returns ONLY the main execution Buy button (ignoring Over/Under selection tabs)."""
-    found = []
-    for el in driver.find_elements(By.TAG_NAME, "button"):
-        try:
-            if not el.is_displayed():
-                continue
-            el_id = (el.get_attribute("id") or "")
-            el_cls = (el.get_attribute("class") or "")
-            text = (el.text or "").strip().replace("\n", " ")
-            text_lower = text.lower()
+    """Find purchase buttons in one browser-side scan instead of many WebDriver calls."""
+    js = """
+    const keyword = (arguments[0] || '').toLowerCase();
+    const visible = el => {
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 &&
+               s.display !== 'none' && s.visibility !== 'hidden';
+    };
+    const buttons = Array.from(document.querySelectorAll('button')).filter(visible);
+    const matches = buttons.filter(el => {
+        const id = el.id || '';
+        const cls = typeof el.className === 'string' ? el.className : '';
+        const text = (el.innerText || el.textContent || '').trim().replace(/\\s+/g, ' ');
+        const lower = text.toLowerCase();
+        const purchase = id.toLowerCase().includes('purchase') ||
+            cls.toLowerCase().includes('btn-purchase') ||
+            lower.startsWith('buy') || lower.includes('payout');
+        const label = `id='${id}' text='${text}'`;
+        return purchase && (!keyword || label.toLowerCase().includes(keyword));
+    });
+    if (!matches.length) return {status: 'missing'};
 
-            looks_like_purchase = (
-                "purchase" in el_id.lower()
-                or "btn-purchase" in el_cls
-                or text_lower.startswith("buy")
-                or "payout" in text_lower
-            )
-
-            if looks_like_purchase:
-                enabled = el.is_enabled() and el.get_attribute("disabled") is None
-                found.append((el, f"id='{el_id}' text='{text}'", enabled))
-        except Exception:
-            continue
-    return found
+    const el = matches.find(button =>
+        !button.disabled && button.getAttribute('disabled') === null &&
+        button.getAttribute('aria-disabled') !== 'true'
+    ) || matches[0];
+    const id = el.id || '';
+    const text = (el.innerText || el.textContent || '').trim().replace(/\\s+/g, ' ');
+    const enabled = !el.disabled && el.getAttribute('disabled') === null &&
+        el.getAttribute('aria-disabled') !== 'true';
+    return {
+        status: 'found',
+        element: el,
+        label: `id='${id}' text='${text}'`,
+        enabled: enabled
+    };
+    """
+    result = driver.execute_script(js, BUTTON_KEYWORD)
+    if not result or result.get("status") != "found":
+        return []
+    return [(result["element"], result["label"], result["enabled"])]
 
 
 def execute_trade_click(driver):
     """Clicks the Buy purchase button."""
-    buttons = list_purchase_buttons(driver)
+    try:
+        buttons = list_purchase_buttons(driver)
+    except Exception as exc:
+        return False, f"Buy-button lookup failed: {str(exc)[:100]}"
     if not buttons:
         return False, "No Buy purchase buttons found on the page"
 
@@ -661,7 +718,8 @@ def execute_trade_click(driver):
 
     el, label, _ = enabled[0]
     try:
-        driver.execute_script("arguments[0].scrollIntoView({block:'center'});", el)
+        # Selenium's native click scrolls into view itself; avoid a separate
+        # browser round-trip immediately before the click.
         el.click()
         return True, label
     except Exception as e1:
@@ -705,19 +763,21 @@ last_processed_count = 0
 
 try:
     while True:
-        current_count = tick_state["count"]
+        # Snapshot one complete tick before any Selenium calls can delay the loop.
+        tick_snapshot = tick_state.copy()
+        current_count = tick_snapshot["count"]
 
         # PROCESS ONLY WHEN A NEW TICK ARRIVES
         if current_count > last_processed_count:
+            tick_started = time.perf_counter()
             last_processed_count = current_count
 
             with driver_lock:
                 stats, status = extract_all_digit_percentages(driver)
-            spot_price = tick_state["quote"]
-            last_digit = tick_state["digit"]
-            prev_digit = tick_state["prev_digit"]
+            spot_price = tick_snapshot["quote"]
+            last_digit = tick_snapshot["digit"]
+            prev_digit = tick_snapshot["prev_digit"]
 
-            refresh_indicators()
             current_chop = tv_state["chop"]
             current_cci = tv_state["cci"]
             current_adx = tv_state["adx"]
@@ -812,11 +872,8 @@ try:
                 # BEFORE the entry digit shows up, so the Buy click isn't late.
                 if CHECK_CONTRACT and AUTO_SET_CONTRACT and strategy_triggered and not in_loss_lockout:
                     already_set, _ = contract_is_over_3()
-                    if not already_set and (current_time - setup_state["last_attempt"]) > SETUP_RETRY_SECONDS:
-                        setup_state["last_attempt"] = time.time()
-                        set_ok, set_msg = ensure_over_3(driver)
-                        print(f"\n[⚙] Setting contract to Over {REQUIRED_BARRIER}: {'✓' if set_ok else '✗'} {set_msg}")
-                        current_time = time.time()
+                    if not already_set:
+                        schedule_over_3_setup(driver)
 
                 if in_loss_lockout:
                     halt_remaining = int(contract_state["loss_cooldown_until"] - current_time) + 1
@@ -829,13 +886,20 @@ try:
                         else:
                             signal_msg = f"🔥 FULL EXECUTION TRIGGER! Spot last digit ({last_digit}) matched Entry | {contract_msg} | {score_summary}"
                             if AUTO_TRADE:
+                                click_started = time.perf_counter()
                                 with driver_lock:
+                                    lock_acquired = time.perf_counter()
                                     ok, detail = execute_trade_click(driver)
+                                click_finished = time.perf_counter()
+                                lock_wait = lock_acquired - click_started
+                                click_elapsed = click_finished - lock_acquired
+                                processing_elapsed = click_finished - tick_started
+                                tick_age = max(0.0, time.time() - tick_snapshot["time"])
                                 if ok:
-                                    print(f"\n[✓] {spot_str} | {signal_msg} -> ORDER EXECUTED! Clicked: {detail}")
-                                    last_trade_time = current_time
+                                    print(f"\n[✓] {spot_str} | {signal_msg} -> BUY CLICK SENT; tick age {tick_age:.3f}s, processing {processing_elapsed:.3f}s (lock wait {lock_wait:.3f}s, lookup/click {click_elapsed:.3f}s): {detail}")
+                                    last_trade_time = time.time()
                                 else:
-                                    print(f"\n[!] {spot_str} | {signal_msg} -> Click failed: {detail}")
+                                    print(f"\n[!] {spot_str} | {signal_msg} -> Buy click failed; tick age {tick_age:.3f}s, processing {processing_elapsed:.3f}s (lock wait {lock_wait:.3f}s, lookup/click {click_elapsed:.3f}s): {detail}")
                             else:
                                 print(f"\n[DEMO MODE] {spot_str} | {signal_msg} -> Set AUTO_TRADE = True to click.")
                                 last_trade_time = current_time
@@ -878,6 +942,10 @@ try:
                 print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {diff_least_str}  ||  {diff_most_str}  ||  {chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {signal_msg}")
             else:
                 print(f"[!] {status}")
+
+            # Do chart-tab work only after this tick's entry decision and any
+            # Buy click. A due refresh must not delay the current signal.
+            refresh_indicators()
 
         time.sleep(LOOP_DELAY)
 
