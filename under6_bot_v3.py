@@ -38,7 +38,7 @@ MACD_MAX = -5.0
 
 # The chart is now read by a background thread on its own driver, so this can be short
 # without ever blocking the trade loop.
-TV_CHECK_INTERVAL = 3.0
+TV_CHECK_INTERVAL = 30.0
 TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]
 
 AUTO_TRADE = True
