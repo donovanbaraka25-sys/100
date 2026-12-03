@@ -9,55 +9,57 @@ from selenium.webdriver.common.action_chains import ActionChains
 
 # --- STRATEGY CONFIGURATION ---
 ENTRY_THRESHOLD = 12.7          # Digits 8 and 9 must both be BELOW this percentage
-TARGET_ENTRY_DIGITS = [8]    # Valid entry digits to trade when conditions are met
+TARGET_ENTRY_DIGITS = [8]       # Valid entry digits to trade when conditions are met
 
 PREV_DIGIT_MIN = 0              # The 2nd-to-last quote digit must be between
-PREV_DIGIT_MAX = 9              # PREV_DIGIT_MIN and PREV_DIGIT_MAX (0 to 4)
+PREV_DIGIT_MAX = 9              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
 
 # --- LEAST DIGIT SPREAD/DIFFERENCE FILTER ---
-LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd least appearing digits (> 0.2%)
+LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd least appearing digits
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
-CHOP_MIN = 37.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
+CHOP_MIN = 37.0
 CHOP_MAX = 70.0
 
-# --- CCI CONFIGURATION (read from the TradingView/chart tab) ---
-USE_CCI = True                  # Set to False to ignore CCI completely
-CCI_MIN = -180.0                # CCI must be between CCI_MIN and CCI_MAX (inclusive)
+# --- CCI CONFIGURATION ---
+USE_CCI = True
+CCI_MIN = -180.0
 CCI_MAX = -70.0
 
-# --- ADX CONFIGURATION (read from the TradingView/chart tab) ---
-USE_ADX = True                  # Set to False to ignore ADX completely
-ADX_MIN = 20.0                  # ADX must be between ADX_MIN and ADX_MAX (inclusive)
+# --- ADX CONFIGURATION ---
+USE_ADX = True
+ADX_MIN = 20.0
 ADX_MAX = 50.0
 
-# --- MACD HISTOGRAM CONFIGURATION (read from the TradingView/chart tab) ---
-USE_MACD = True                 # Set to False to ignore MACD completely
-MACD_MIN = -70.0                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
+# --- MACD HISTOGRAM CONFIGURATION ---
+USE_MACD = True
+MACD_MIN = -70.0
 MACD_MAX = -5.0
 
-TV_CHECK_INTERVAL = 15.0        # Seconds between chart tab checks (CHOP + CCI + ADX + MACD read together)
-TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]   # URL fragments that identify the chart tab
+# The chart is now read by a background thread on its own driver, so this can be short
+# without ever blocking the trade loop.
+TV_CHECK_INTERVAL = 3.0
+TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]
 
-AUTO_TRADE = True               # Set to True to enable automatic button clicking
-COOLDOWN_SECONDS = 10            # Pause between trade triggers
-LOSS_HALT_SECONDS = 120          # Lockout duration after a losing trade
+AUTO_TRADE = True
+COOLDOWN_SECONDS = 10
+LOSS_HALT_SECONDS = 120
 
 # Leave empty ("") to automatically click the main green Buy button,
 # or set a word from the button text, e.g., "buy".
 BUTTON_KEYWORD = ""
-LOOP_DELAY = 0.1                # Fast check for incoming network packets
+LOOP_DELAY = 0.02               # Faster loop poll (was 0.1)
 
 # --- CONTRACT CHECK / AUTO-SET (Under 6) ---
-CHECK_CONTRACT = True            # Verify the contract is Under 6 before buying
-AUTO_SET_CONTRACT = True         # If not Under 6, click Under then 6 automatically
-REQUIRED_CONTRACT_TYPE = "DIGITUNDER"   # What DTrader reports for Under
-CONTRACT_BUTTON_LABEL = "Under"         # Text of the Over/Under toggle button to click
+CHECK_CONTRACT = True
+AUTO_SET_CONTRACT = True
+REQUIRED_CONTRACT_TYPE = "DIGITUNDER"
+CONTRACT_BUTTON_LABEL = "Under"
 REQUIRED_BARRIER = "6"
-SETUP_RETRY_SECONDS = 12.0       # Minimum gap between auto-set attempts
-DEBUG_CLICKS = True              # Print what the auto-set clicks (turn off once it works)
+SETUP_RETRY_SECONDS = 12.0
+DEBUG_CLICKS = True
 
-# Connect to active Chrome instance with performance logging enabled (required to sniff live WS ticks)
+# --- CONNECT TO CHROME (main driver: DTrader tab, ticks, clicks) ---
 chrome_options = Options()
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
 chrome_options.set_capability("goog:loggingPrefs", {"performance": "ALL"})
@@ -69,15 +71,24 @@ except Exception as e:
     print(f"[✗] Connection error: {e}")
     exit()
 
+# Second, independent connection used ONLY for reading the chart tab in the background.
+driver_tv = None
+try:
+    tv_options = Options()
+    tv_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
+    driver_tv = webdriver.Chrome(options=tv_options)
+    print("[✓] Second driver connected for chart reading.")
+except Exception as e:
+    print(f"[!] Couldn't open the second driver for the chart: {e}")
+
 
 # --- TAB MANAGEMENT ---
-# Only one thread may drive the browser at a time, because tab switching affects every call.
 driver_lock = threading.RLock()
 tab_handles = {"dtrader": None, "tv": None}
 
 
 def find_tabs(driver):
-    """Finds the DTrader tab and chart tab via Chrome's debug endpoint (no tab switching, so nothing can hang)."""
+    """Finds the DTrader tab and chart tab via Chrome's debug endpoint (no tab switching)."""
     try:
         with urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=3) as r:
             targets = json.loads(r.read().decode())
@@ -121,31 +132,20 @@ else:
     print("[✗] Couldn't find the DTrader tab. Open it in the debug Chrome window first.")
     exit()
 
-if tab_handles["tv"]:
+if tab_handles["tv"] and driver_tv is not None:
     print("[✓] TradingView/chart tab found.")
 else:
-    print("[!] TradingView/chart tab NOT found. CHOP/CCI/ADX/MACD can't be read, so no trades will fire until it is open.")
+    print("[!] Chart tab or second driver NOT available. CHOP/CCI/ADX/MACD can't be read, so no trades will fire.")
 
 
-# --- CHART TAB INDICATOR CHECK (CHOP + CCI + ADX + MACD) ---
+# --- CHART TAB INDICATOR READING (CHOP + CCI + ADX + MACD) ---
 tv_state = {
     "chop": None,
     "cci": None,
     "adx": None,
     "macd": None,
-    "last_check": 0.0,
 }
 
-# Finds the legend row for an indicator, e.g. "CHOP 14 54.83", "CCI 20 −226.30" or "ADX 14 14 27.45".
-# Special minus/dash characters (U+2212, U+2013, U+2014) are converted to a normal "-" first,
-# so negative values keep their sign.
-# `pref` is the position of the value among the numbers after the indicator name:
-#   CHOP / CCI have one period number   -> value is index 1
-#   ADX has two (smoothing + DI length) -> value is index 2
-#   MACD "12 26 close 9 EMA EMA 64.33 419.99 355.65" -> numbers are 12, 26, 9, hist, macd, signal
-#                                          so the histogram is index 3
-# A row with too few numbers (e.g. just the title "ADX 14 14") is skipped, so the search
-# climbs to the parent row that includes the actual value.
 TV_INDICATORS_JS = """
 function readIndicator(name, lo, hi, pref) {
     const re = new RegExp(name, 'i');
@@ -193,10 +193,10 @@ def needed_keys():
     return keys
 
 
-def scan_frames_for_indicators(driver, found, depth=0):
+def scan_frames_for_indicators(drv, found, depth=0):
     """Reads indicators from the current document, then searches iframes until everything needed is found."""
     try:
-        res = driver.execute_script(TV_INDICATORS_JS)
+        res = drv.execute_script(TV_INDICATORS_JS)
     except Exception:
         res = None
     if res:
@@ -208,92 +208,58 @@ def scan_frames_for_indicators(driver, found, depth=0):
         return
 
     try:
-        frames = driver.find_elements(By.TAG_NAME, "iframe")
+        frames = drv.find_elements(By.TAG_NAME, "iframe")
     except Exception:
         return
 
     for frame in frames:
         try:
-            driver.switch_to.frame(frame)
+            drv.switch_to.frame(frame)
         except Exception:
             continue
         try:
-            scan_frames_for_indicators(driver, found, depth + 1)
+            scan_frames_for_indicators(drv, found, depth + 1)
         finally:
             try:
-                driver.switch_to.parent_frame()
+                drv.switch_to.parent_frame()
             except Exception:
                 pass
         if all(found.get(k) is not None for k in needed_keys()):
             return
 
 
-def check_tradingview_tab(driver):
-    """Switches to the chart tab, reads CHOP (and CCI/ADX/MACD), then switches back to DTrader."""
-    if not tab_handles["tv"] or not tab_handles["dtrader"]:
-        return None
+def tv_worker():
+    """Background thread: keeps tv_state fresh using its own driver, parked on the chart tab.
+    The main trade loop never waits on this; it just reads the cached values."""
+    try:
+        driver_tv.switch_to.window(tab_handles["tv"])
+    except Exception as e:
+        print(f"[!] Chart driver couldn't attach to the chart tab: {e}")
+        return
 
-    found = {"chop": None, "cci": None, "adx": None, "macd": None}
-    with driver_lock:
+    last_print = {}
+    while True:
+        found = {"chop": None, "cci": None, "adx": None, "macd": None}
         try:
-            driver.switch_to.window(tab_handles["tv"])
-            driver.switch_to.default_content()
-            time.sleep(0.3)  # give the legend a moment to render
-            scan_frames_for_indicators(driver, found)
+            driver_tv.switch_to.default_content()
+            scan_frames_for_indicators(driver_tv, found)
         except Exception as e:
-            print(f"\n[!] Chart tab check failed: {str(e)[:100]}")
-        finally:
-            try:
-                driver.switch_to.default_content()
-            except Exception:
-                pass
-            try:
-                driver.switch_to.window(tab_handles["dtrader"])
-                driver.switch_to.default_content()
-            except Exception:
-                pass
-    return found
+            print(f"\n[!] Chart read failed: {str(e)[:100]}")
+
+        for k in ("chop", "cci", "adx", "macd"):
+            if found.get(k) is not None:
+                tv_state[k] = float(found[k]["v"])
+                last_print[k] = found[k]["t"]
+
+        for k in needed_keys():
+            if found.get(k) is None:
+                print(f"\n[!] {k.upper()} not found on chart tab (is the indicator on the chart?)")
+
+        time.sleep(TV_CHECK_INTERVAL)
 
 
-def refresh_indicators():
-    """Refreshes CHOP, CCI, ADX and MACD from the chart tab every TV_CHECK_INTERVAL seconds."""
-    now = time.time()
-    if now - tv_state["last_check"] > TV_CHECK_INTERVAL:
-        tv_state["last_check"] = now
-        found = check_tradingview_tab(driver)
-        if found is None:
-            return
-
-        parts = []
-        if found.get("chop") is not None:
-            tv_state["chop"] = float(found["chop"]["v"])
-            parts.append(f"CHOP: {tv_state['chop']} ('{found['chop']['t']}')")
-        else:
-            print("\n[!] CHOP not found on chart tab (is the CHOP indicator on the chart?)")
-
-        if USE_CCI:
-            if found.get("cci") is not None:
-                tv_state["cci"] = float(found["cci"]["v"])
-                parts.append(f"CCI: {tv_state['cci']} ('{found['cci']['t']}')")
-            else:
-                print("\n[!] CCI not found on chart tab (add the CCI indicator to the chart via Indicators)")
-
-        if USE_ADX:
-            if found.get("adx") is not None:
-                tv_state["adx"] = float(found["adx"]["v"])
-                parts.append(f"ADX: {tv_state['adx']} ('{found['adx']['t']}')")
-            else:
-                print("\n[!] ADX not found on chart tab (add the ADX indicator to the chart via Indicators)")
-
-        if USE_MACD:
-            if found.get("macd") is not None:
-                tv_state["macd"] = float(found["macd"]["v"])
-                parts.append(f"MACD: {tv_state['macd']} ('{found['macd']['t']}')")
-            else:
-                print("\n[!] MACD not found on chart tab (add the MACD indicator to the chart via Indicators)")
-
-        if parts:
-            print("\n[TV] Updated from chart tab -> " + " | ".join(parts))
+if tab_handles["tv"] and driver_tv is not None:
+    threading.Thread(target=tv_worker, daemon=True).start()
 
 
 # --- LIVE TICK FEED & CONTRACT SNIFFER ---
@@ -308,16 +274,16 @@ tick_state = {
 
 contract_state = {
     "contract_id": None,
-    "status": "idle",        # idle, open, won, lost
+    "status": "idle",
     "profit": 0.0,
     "total_wins": 0,
     "total_losses": 0,
     "net_profit": 0.0,
-    "loss_cooldown_until": 0.0  # Timestamp tracking when the loss penalty lifts
+    "loss_cooldown_until": 0.0
 }
 
 # --- UNDER 6 CONTRACT CHECK / AUTO-SET ---
-proposal_state = {}              # latest proposal per contract type: {"DIGITUNDER": {"barrier": "6", "time": ...}}
+proposal_state = {}
 setup_state = {"last_attempt": 0.0}
 
 
@@ -337,9 +303,6 @@ def contract_is_set():
     return True, f"{REQUIRED_CONTRACT_TYPE} {p['barrier']} confirmed"
 
 
-# Finds the visible element whose text is exactly `label`.
-# If `scope` is given (e.g. "Last digit prediction"), the element must sit inside a panel that contains that
-# text (so "6" can't match chart axis numbers). Returns the clickable element (the Python side clicks it).
 FIND_TEXT_JS = """
 const label = arguments[0];
 const scope = (arguments[1] || '').toLowerCase();
@@ -365,7 +328,6 @@ const el = cands[0];
 return el.closest('button, [role="button"], [role="tab"], [role="radio"], label') || el;
 """
 
-# Debug helper: returns the HTML around the "Last digit prediction" header so we can see how the digits are built.
 DUMP_JS = """
 const scope = arguments[0].toLowerCase();
 const hits = Array.from(document.querySelectorAll('*')).filter(e =>
@@ -435,7 +397,7 @@ def click_by_text(driver, label, scope=None):
 
 
 def wait_for_contract(since, timeout=4.0):
-    """Waits for DTrader to send a NEW proposal that matches the required contract (listener thread fills proposal_state)."""
+    """Waits for DTrader to send a NEW proposal that matches the required contract."""
     end = time.time() + timeout
     while time.time() < end:
         p = proposal_state.get(REQUIRED_CONTRACT_TYPE)
@@ -453,8 +415,6 @@ def ensure_contract(driver):
     if not type_clicked:
         return False, f"couldn't find the {CONTRACT_BUTTON_LABEL} button on the page"
 
-    # Give DTrader time to redraw the digit grid after switching Over/Under.
-    # (The waits are outside driver_lock so the listener thread can keep reading proposals.)
     time.sleep(1.0)
     if wait_for_contract(t0, timeout=0.2):
         return True, f"set to {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}"
@@ -464,7 +424,6 @@ def ensure_contract(driver):
         t1 = time.time()
         with driver_lock:
             if attempt == 2:
-                # Bounce off another digit in case the barrier was already selected (a repeat click sends nothing new)
                 click_by_text(driver, other, "Last digit prediction")
                 time.sleep(0.5)
                 t1 = time.time()
@@ -521,7 +480,6 @@ def start_performance_log_listener(driver):
                                 data = json.loads(payload)
                                 msg_type = data.get("msg_type")
 
-                                # Capture buy confirmation
                                 if msg_type == "buy":
                                     buy_info = data.get("buy", {})
                                     c_id = buy_info.get("contract_id")
@@ -530,10 +488,9 @@ def start_performance_log_listener(driver):
                                         contract_state["status"] = "open"
                                         print(f"\n[+] Contract Purchased | ID: {c_id}")
 
-                                # Capture final contract settlement updates
                                 elif msg_type == "proposal_open_contract":
                                     poc = data.get("proposal_open_contract", {})
-                                    if poc.get("is_sold") == 1:  # Contract settled
+                                    if poc.get("is_sold") == 1:
                                         profit = float(poc.get("profit", 0.0))
                                         contract_state["profit"] = profit
                                         contract_state["net_profit"] += profit
@@ -565,23 +522,27 @@ def start_performance_log_listener(driver):
                         pass
             except Exception as e:
                 tick_state["status"] = f"log error: {str(e)[:50]}"
-            time.sleep(0.05)
+            time.sleep(0.02)
 
     threading.Thread(target=run, daemon=True).start()
 
 
+# Cheaper scan: only looks at leaf elements and skips anything too long to be a percentage.
+DIGIT_PCT_JS = """
+const out = [];
+for (const el of document.querySelectorAll('*')) {
+    if (el.children.length !== 0) continue;
+    const t = el.textContent.trim();
+    if (t.length < 8 && /^\\d+(\\.\\d+)?%$/.test(t)) out.push(t);
+}
+return out;
+"""
+
+
 def extract_all_digit_percentages(driver):
     """Pulls all 10 digit percentages from the DTrader DOM stats table."""
-    js_code = """
-    let allNodes = Array.from(document.querySelectorAll('*'));
-    let pctNodes = allNodes.filter(el => {
-        let text = el.innerText ? el.innerText.trim() : '';
-        return /^\\d+(\\.\\d+)?%$/.test(text) && el.children.length === 0;
-    });
-    return pctNodes.map(el => el.innerText.trim());
-    """
     try:
-        raw_results = driver.execute_script(js_code)
+        raw_results = driver.execute_script(DIGIT_PCT_JS)
         cleaned = [float(val.replace("%", "").strip()) for val in raw_results]
         if len(cleaned) >= 10:
             digit_stats = cleaned[-10:]
@@ -591,67 +552,59 @@ def extract_all_digit_percentages(driver):
         return None, f"JS error: {str(e)[:100]}"
 
 
-def list_purchase_buttons(driver):
-    """Returns ONLY the main execution Buy button."""
-    found = []
-    for el in driver.find_elements(By.TAG_NAME, "button"):
-        try:
-            if not el.is_displayed():
-                continue
-            el_id = (el.get_attribute("id") or "")
-            el_cls = (el.get_attribute("class") or "")
-            text = (el.text or "").strip().replace("\n", " ")
-            text_lower = text.lower()
+# One-shot JS click: finds and clicks the Buy button in a single browser round-trip (~ms, not seconds).
+CLICK_BUY_JS = """
+const kw = (arguments[0] || '').toLowerCase();
+for (const b of document.querySelectorAll('button')) {
+    if (!b.getClientRects().length) continue;
+    const id = (b.id || '').toLowerCase();
+    const cls = String(b.className || '');
+    const txt = (b.innerText || '').trim().toLowerCase();
+    const isBuy = id.includes('purchase') || cls.includes('btn-purchase')
+                  || txt.startsWith('buy') || txt.includes('payout');
+    if (!isBuy) continue;
+    if (kw && !(id + ' ' + txt).includes(kw)) continue;
+    if (b.disabled) return {ok: false, why: 'Buy button disabled: ' + txt};
+    b.click();
+    return {ok: true, label: id + ' | ' + txt.replace(/\\n/g, ' ')};
+}
+return {ok: false, why: 'No Buy button found'};
+"""
 
-            looks_like_purchase = (
-                "purchase" in el_id.lower()
-                or "btn-purchase" in el_cls
-                or text_lower.startswith("buy")
-                or "payout" in text_lower
-            )
-
-            if looks_like_purchase:
-                enabled = el.is_enabled() and el.get_attribute("disabled") is None
-                found.append((el, f"id='{el_id}' text='{text}'", enabled))
-        except Exception:
-            continue
-    return found
+LIST_BUY_JS = """
+const out = [];
+for (const b of document.querySelectorAll('button')) {
+    if (!b.getClientRects().length) continue;
+    const id = (b.id || '').toLowerCase();
+    const cls = String(b.className || '');
+    const txt = (b.innerText || '').trim().toLowerCase();
+    if (id.includes('purchase') || cls.includes('btn-purchase') || txt.startsWith('buy') || txt.includes('payout')) {
+        out.push({label: "id='" + b.id + "' text='" + txt.replace(/\\n/g, ' ') + "'", enabled: !b.disabled});
+    }
+}
+return out;
+"""
 
 
 def execute_trade_click(driver):
-    """Clicks the Buy purchase button."""
-    buttons = list_purchase_buttons(driver)
-    if not buttons:
-        return False, "No Buy purchase buttons found on the page"
-
-    if BUTTON_KEYWORD:
-        kw = BUTTON_KEYWORD.lower()
-        buttons = [b for b in buttons if kw in b[1].lower()]
-        if not buttons:
-            return False, f"No purchase button matches keyword '{BUTTON_KEYWORD}'"
-
-    enabled = [b for b in buttons if b[2]]
-    if not enabled:
-        return False, "Buy button found but disabled: " + " | ".join(b[1] for b in buttons)
-
-    el, label, _ = enabled[0]
+    """Clicks the Buy purchase button in one JS call."""
     try:
-        driver.execute_script("arguments[0].scrollIntoView({block:'center'});", el)
-        el.click()
-        return True, label
-    except Exception as e1:
-        try:
-            driver.execute_script("arguments[0].click();", el)
-            return True, f"{label} (JS fallback)"
-        except Exception as e2:
-            return False, f"Click failed on {label}: {str(e1)[:60]} / {str(e2)[:60]}"
+        r = driver.execute_script(CLICK_BUY_JS, BUTTON_KEYWORD)
+    except Exception as e:
+        return False, f"Click failed: {str(e)[:100]}"
+    if r and r.get("ok"):
+        return True, r.get("label", "")
+    return False, (r or {}).get("why", "unknown click error")
 
 
 # Show detected purchase buttons on startup
 print("[i] Purchase buttons detected right now:")
 with driver_lock:
-    for _el, _label, _enabled in list_purchase_buttons(driver):
-        print(f"    - {_label} | {'enabled' if _enabled else 'DISABLED'}")
+    try:
+        for b in driver.execute_script(LIST_BUY_JS):
+            print(f"    - {b['label']} | {'enabled' if b['enabled'] else 'DISABLED'}")
+    except Exception as e:
+        print(f"    (couldn't list buttons: {e})")
 
 # Start background performance log tick & contract sniffer
 start_performance_log_listener(driver)
@@ -661,13 +614,13 @@ print("\n[ LIVE SPOT & 10-DIGIT PERCENTAGE TRACKER WITH LOSS HALT ]")
 print(f"Condition 1: Digits 8 and 9 must ALL be STRICTLY BELOW {ENTRY_THRESHOLD}% simultaneously")
 print(f"Condition 2: Second-to-last quote digit must be between {PREV_DIGIT_MIN} and {PREV_DIGIT_MAX}")
 print(f"Condition 3: Difference between 1st least and 2nd least appearing digits must be > {LEAST_PCT_DIFF_MIN}%")
-print(f"Condition 4: CHOP must be between {CHOP_MIN} and {CHOP_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
+print(f"Condition 4: CHOP must be between {CHOP_MIN} and {CHOP_MAX} (chart read in background every {TV_CHECK_INTERVAL}s)")
 if USE_CCI:
-    print(f"Condition 5: CCI must be between {CCI_MIN} and {CCI_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
+    print(f"Condition 5: CCI must be between {CCI_MIN} and {CCI_MAX}")
 if USE_ADX:
-    print(f"Condition 6: ADX must be between {ADX_MIN} and {ADX_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
+    print(f"Condition 6: ADX must be between {ADX_MIN} and {ADX_MAX}")
 if USE_MACD:
-    print(f"Condition 7: MACD histogram must be between {MACD_MIN} and {MACD_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
+    print(f"Condition 7: MACD histogram must be between {MACD_MIN} and {MACD_MAX}")
 if CHECK_CONTRACT:
     print(f"Condition 8: Contract must be {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER} (auto-set: {AUTO_SET_CONTRACT})")
 print("=" * 120)
@@ -688,7 +641,7 @@ try:
             last_digit = tick_state["digit"]
             prev_digit = tick_state["prev_digit"]
 
-            refresh_indicators()
+            # Cached values from the background chart thread (no blocking here)
             current_chop = tv_state["chop"]
             current_cci = tv_state["cci"]
             current_adx = tv_state["adx"]
@@ -732,7 +685,6 @@ try:
                     cci_ok = True
                     cci_str = "CCI: off"
 
-                # ADX Rule Check - must be inside ADX_MIN..ADX_MAX
                 if USE_ADX:
                     adx_ok = (current_adx is not None) and (ADX_MIN <= current_adx <= ADX_MAX)
                     adx_str = f"ADX: {current_adx} ({'Active' if adx_ok else 'Inactive'})"
@@ -740,7 +692,6 @@ try:
                     adx_ok = True
                     adx_str = "ADX: off"
 
-                # MACD Histogram Rule Check - must be inside MACD_MIN..MACD_MAX
                 if USE_MACD:
                     macd_ok = (current_macd is not None) and (MACD_MIN <= current_macd <= MACD_MAX)
                     macd_str = f"MACD: {current_macd} ({'Active' if macd_ok else 'Inactive'})"
@@ -757,7 +708,6 @@ try:
                 current_time = time.time()
                 score_summary = f"[Wins: {contract_state['total_wins']} | Losses: {contract_state['total_losses']} | Net P/L: {contract_state['net_profit']:.2f}]"
 
-                # Check if the loss lockout is currently active
                 in_loss_lockout = current_time < contract_state["loss_cooldown_until"]
 
                 # Pre-arm: once the strategy conditions are met, make sure the contract is Under 6
@@ -781,10 +731,12 @@ try:
                         else:
                             signal_msg = f"🔥 FULL EXECUTION TRIGGER! Spot last digit ({last_digit}) matched Entry | {contract_msg} | {score_summary}"
                             if AUTO_TRADE:
+                                t_click = time.time()
                                 with driver_lock:
                                     ok, detail = execute_trade_click(driver)
+                                click_ms = (time.time() - t_click) * 1000
                                 if ok:
-                                    print(f"\n[✓] {spot_str} | {signal_msg} -> ORDER EXECUTED! Clicked: {detail}")
+                                    print(f"\n[✓] {spot_str} | {signal_msg} -> ORDER EXECUTED in {click_ms:.0f}ms! Clicked: {detail}")
                                     last_trade_time = current_time
                                 else:
                                     print(f"\n[!] {spot_str} | {signal_msg} -> Click failed: {detail}")
