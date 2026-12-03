@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import requests
 
@@ -30,6 +30,11 @@ GITHUB_TOKEN = None  # only needed if the repo is private
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BOTS_DIR = os.path.join(BASE_DIR, "bots")  # downloaded scripts are saved here
+
+
+def batch_escape(value: str) -> str:
+    """Escape percent signs for literal paths/titles inside a .bat file."""
+    return str(value).replace("%", "%%")
 
 
 def to_raw_url(url: str) -> str:
@@ -68,16 +73,20 @@ def fetch(url: str, token: str | None = None, timeout: int = 15, retries: int = 
 def write_bat(title: str, script_path: str) -> str:
     """Create a small .bat that runs the bot and keeps the window open afterwards."""
     bat_path = os.path.splitext(script_path)[0] + ".bat"
+    safe_title = "".join(
+        ch if ch.isalnum() or ch in " ._-" else "_"
+        for ch in title
+    ).strip() or "bot"
     lines = [
         "@echo off",
         "chcp 65001 >nul",
         "set PYTHONIOENCODING=utf-8",
-        f"title {title}",
-        f'cd /d "{BASE_DIR}"',
-        f'"{sys.executable}" -u "{script_path}"',
+        f"title {batch_escape(safe_title)}",
+        f'cd /d "{batch_escape(BASE_DIR)}"',
+        f'"{batch_escape(sys.executable)}" -u "{batch_escape(script_path)}"',
         "set BOT_EXIT=%errorlevel%",
         "echo.",
-        f"echo [{title}] Bot stopped with exit code %BOT_EXIT%.",
+        f"echo [{batch_escape(safe_title)}] Bot stopped with exit code %BOT_EXIT%.",
         "pause",
     ]
     with open(bat_path, "w", encoding="utf-8", newline="\r\n") as f:
@@ -111,7 +120,10 @@ def open_in_separate_windows(bats: list[tuple[str, str]], dry_run: bool) -> None
         if dry_run:
             print(f"Would open a new cmd window for {title}: {bat}")
             continue
-        subprocess.Popen([bat], creationflags=subprocess.CREATE_NEW_CONSOLE)
+        subprocess.Popen(
+            ["cmd.exe", "/k", "call", bat],
+            creationflags=subprocess.CREATE_NEW_CONSOLE,
+        )
 
 
 def pause_if_interactive(message: str = "\nPress Enter to exit...") -> None:
@@ -126,9 +138,10 @@ def main() -> None:
     dry_run = "--dry-run" in args
     urls = [a for a in args if a != "--dry-run"] or SCRIPT_URLS
 
-    if os.name != "nt" and not dry_run:
-        print("This launcher opens Command Prompt tabs, so it needs Windows.")
-        return
+    is_windows = os.name == "nt"
+    if not is_windows and not dry_run:
+        print("[!] This system cannot open Windows Command Prompt tabs.")
+        print("[i] I'll still download and prepare the scripts; run this launcher on Windows to open them.")
 
     os.makedirs(BOTS_DIR, exist_ok=True)
 
@@ -140,7 +153,9 @@ def main() -> None:
     bats: list[tuple[str, str]] = []
     failed = False
     for index, (url, future) in enumerate(futures, start=1):
-        title = os.path.basename(urlparse(url).path) or f"script_{index}"
+        # Decode %20 before using the URL filename locally. Keeping %20 in a
+        # .bat command can trigger CMD percent-variable expansion.
+        title = os.path.basename(unquote(urlparse(url).path)) or f"script_{index}"
         try:
             source = future.result()
         except Exception as exc:
@@ -157,6 +172,12 @@ def main() -> None:
     if not bats:
         print("\nNothing to run.")
         pause_if_interactive()
+        return
+
+    if not is_windows and not dry_run:
+        print(f"\nPrepared {len(bats)} / {len(urls)} scripts in: {BOTS_DIR}")
+        if failed:
+            pause_if_interactive()
         return
 
     # 3) Open each bot in its own tab (or window).
