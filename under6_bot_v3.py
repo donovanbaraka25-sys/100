@@ -24,17 +24,17 @@ CHOP_MAX = 70.0
 # --- CCI CONFIGURATION ---
 USE_CCI = True
 CCI_MIN = -180.0
-CCI_MAX = -70.0
+CCI_MAX = -60.0
 
 # --- ADX CONFIGURATION ---
 USE_ADX = True
-ADX_MIN = 20.0
+ADX_MIN = 25.0
 ADX_MAX = 50.0
 
 # --- MACD HISTOGRAM CONFIGURATION ---
 USE_MACD = True
 MACD_MIN = -70.0
-MACD_MAX = -5.0
+MACD_MAX = 0.0
 
 # The chart is now read by a background thread on its own driver, so this can be short
 # without ever blocking the trade loop.
@@ -284,7 +284,8 @@ contract_state = {
 
 # --- UNDER 6 CONTRACT CHECK / AUTO-SET ---
 proposal_state = {}
-setup_state = {"last_attempt": 0.0}
+setup_state = {"last_attempt": 0.0, "running": False}
+setup_state_lock = threading.Lock()
 
 
 def contract_is_set():
@@ -415,25 +416,51 @@ def ensure_contract(driver):
     if not type_clicked:
         return False, f"couldn't find the {CONTRACT_BUTTON_LABEL} button on the page"
 
-    time.sleep(1.0)
-    if wait_for_contract(t0, timeout=0.2):
+    # Wait outside driver_lock so tick processing and the network listener can continue.
+    if wait_for_contract(t0, timeout=0.8):
         return True, f"set to {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}"
 
     other = "4" if str(REQUIRED_BARRIER) != "4" else "5"
     for attempt in range(1, 4):
         t1 = time.time()
-        with driver_lock:
-            if attempt == 2:
+        if attempt == 2:
+            with driver_lock:
                 click_by_text(driver, other, "Last digit prediction")
-                time.sleep(0.5)
-                t1 = time.time()
+            time.sleep(0.2)
+            t1 = time.time()
+        with driver_lock:
             digit_clicked = click_by_text(driver, str(REQUIRED_BARRIER), "Last digit prediction")
         if not digit_clicked:
-            time.sleep(0.5)
+            time.sleep(0.2)
             continue
-        if wait_for_contract(t1, timeout=2.5):
+        if wait_for_contract(t1, timeout=1.0):
             return True, f"set to {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}"
     return False, f"clicked {CONTRACT_BUTTON_LABEL} but couldn't get digit {REQUIRED_BARRIER} confirmed by DTrader"
+
+
+def schedule_contract_setup(driver):
+    """Set the contract on a worker thread so retries never block the tick loop."""
+    now = time.time()
+    with setup_state_lock:
+        if setup_state["running"]:
+            return False
+        if now - setup_state["last_attempt"] <= SETUP_RETRY_SECONDS:
+            return False
+        setup_state["last_attempt"] = now
+        setup_state["running"] = True
+
+    def run_setup():
+        try:
+            ok, message = ensure_contract(driver)
+            print(f"\n[⚙] Setting contract to {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}: {'✓' if ok else '✗'} {message}")
+        except Exception as exc:
+            print(f"\n[⚙] Contract setup failed: {str(exc)[:120]}")
+        finally:
+            with setup_state_lock:
+                setup_state["running"] = False
+
+    threading.Thread(target=run_setup, daemon=True).start()
+    return True
 
 
 def start_performance_log_listener(driver):
@@ -630,16 +657,19 @@ last_processed_count = 0
 
 try:
     while True:
-        current_count = tick_state["count"]
+        # Keep the quote and digit from the same tick, before Selenium calls can delay processing.
+        tick_snapshot = tick_state.copy()
+        current_count = tick_snapshot["count"]
 
         if current_count > last_processed_count:
+            tick_started = time.perf_counter()
             last_processed_count = current_count
 
             with driver_lock:
                 stats, status = extract_all_digit_percentages(driver)
-            spot_price = tick_state["quote"]
-            last_digit = tick_state["digit"]
-            prev_digit = tick_state["prev_digit"]
+            spot_price = tick_snapshot["quote"]
+            last_digit = tick_snapshot["digit"]
+            prev_digit = tick_snapshot["prev_digit"]
 
             # Cached values from the background chart thread (no blocking here)
             current_chop = tv_state["chop"]
@@ -714,11 +744,8 @@ try:
                 # BEFORE the entry digit shows up, so the Buy click isn't late.
                 if CHECK_CONTRACT and AUTO_SET_CONTRACT and strategy_triggered and not in_loss_lockout:
                     already_set, _ = contract_is_set()
-                    if not already_set and (current_time - setup_state["last_attempt"]) > SETUP_RETRY_SECONDS:
-                        setup_state["last_attempt"] = time.time()
-                        set_ok, set_msg = ensure_contract(driver)
-                        print(f"\n[⚙] Setting contract to {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}: {'✓' if set_ok else '✗'} {set_msg}")
-                        current_time = time.time()
+                    if not already_set:
+                        schedule_contract_setup(driver)
 
                 if in_loss_lockout:
                     halt_remaining = int(contract_state["loss_cooldown_until"] - current_time) + 1
@@ -731,15 +758,20 @@ try:
                         else:
                             signal_msg = f"🔥 FULL EXECUTION TRIGGER! Spot last digit ({last_digit}) matched Entry | {contract_msg} | {score_summary}"
                             if AUTO_TRADE:
-                                t_click = time.time()
+                                click_started = time.perf_counter()
                                 with driver_lock:
+                                    lock_acquired = time.perf_counter()
                                     ok, detail = execute_trade_click(driver)
-                                click_ms = (time.time() - t_click) * 1000
+                                click_finished = time.perf_counter()
+                                lock_wait = lock_acquired - click_started
+                                click_elapsed = click_finished - lock_acquired
+                                processing_elapsed = click_finished - tick_started
+                                tick_age = max(0.0, time.time() - tick_snapshot["time"])
                                 if ok:
-                                    print(f"\n[✓] {spot_str} | {signal_msg} -> ORDER EXECUTED in {click_ms:.0f}ms! Clicked: {detail}")
-                                    last_trade_time = current_time
+                                    print(f"\n[✓] {spot_str} | {signal_msg} -> BUY CLICK SENT; tick age {tick_age:.3f}s, processing {processing_elapsed:.3f}s (lock wait {lock_wait:.3f}s, lookup/click {click_elapsed:.3f}s): {detail}")
+                                    last_trade_time = time.time()
                                 else:
-                                    print(f"\n[!] {spot_str} | {signal_msg} -> Click failed: {detail}")
+                                    print(f"\n[!] {spot_str} | {signal_msg} -> Buy click failed; tick age {tick_age:.3f}s, processing {processing_elapsed:.3f}s (lock wait {lock_wait:.3f}s, lookup/click {click_elapsed:.3f}s): {detail}")
                             else:
                                 print(f"\n[DEMO MODE] {spot_str} | {signal_msg} -> Set AUTO_TRADE = True.")
                                 last_trade_time = current_time
