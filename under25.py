@@ -12,7 +12,7 @@ ENTRY_THRESHOLD = 12.7          # Digits 8 and 9 must both be BELOW this percent
 TARGET_ENTRY_DIGITS = [8]       # Valid entry digits to trade when conditions are met
 
 PREV_DIGIT_MIN = 0              # The 2nd-to-last quote digit must be between
-PREV_DIGIT_MAX = 9              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
+PREV_DIGIT_MAX = 4              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
 
 # --- LEAST DIGIT SPREAD/DIFFERENCE FILTER ---
 LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd least appearing digits
