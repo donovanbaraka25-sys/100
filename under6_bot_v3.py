@@ -9,7 +9,7 @@ from selenium.webdriver.common.action_chains import ActionChains
 
 # --- STRATEGY CONFIGURATION ---
 ENTRY_THRESHOLD = 12.7          # Digits 8 and 9 must both be BELOW this percentage
-TARGET_ENTRY_DIGITS = [8]       # Valid entry digits to trade when conditions are met
+TARGET_ENTRY_DIGITS = [8, 9]       # Valid entry digits to trade when conditions are met
 
 PREV_DIGIT_MIN = 0              # The 2nd-to-last quote digit must be between
 PREV_DIGIT_MAX = 4              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
