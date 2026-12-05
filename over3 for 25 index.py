@@ -9,9 +9,9 @@ from selenium.webdriver.common.action_chains import ActionChains
 
 # --- STRATEGY CONFIGURATION ---
 ENTRY_THRESHOLD = 12.5          # Digits 0 and 1 must both be BELOW this percentage
-TARGET_ENTRY_DIGITS = [0]    # Valid entry digits to trade when conditions are met
+TARGET_ENTRY_DIGITS = [0, 1]    # Valid entry digits to trade when conditions are met
 
-PREV_DIGIT_MIN = 0              # The 2nd-to-last quote digit must be between
+PREV_DIGIT_MIN = 5              # The 2nd-to-last quote digit must be between
 PREV_DIGIT_MAX = 9              # PREV_DIGIT_MIN and PREV_DIGIT_MAX (5 to 9)
 
 # --- LEAST DIGIT SPREAD/DIFFERENCE FILTER ---
