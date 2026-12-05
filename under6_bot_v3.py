@@ -18,7 +18,7 @@ PREV_DIGIT_MAX = 4              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
 LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd least appearing digits
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
-CHOP_MIN = 38.0
+CHOP_MIN = 45.0
 CHOP_MAX = 70.0
 
 # --- CCI CONFIGURATION ---
@@ -28,7 +28,7 @@ CCI_MAX = -60.0
 
 # --- ADX CONFIGURATION ---
 USE_ADX = True
-ADX_MIN = 25.0
+ADX_MIN = 20.0
 ADX_MAX = 50.0
 
 # --- MACD HISTOGRAM CONFIGURATION ---
