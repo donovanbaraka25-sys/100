@@ -24,7 +24,7 @@ CHOP_MAX = 70.0
 # --- CCI CONFIGURATION ---
 USE_CCI = True
 CCI_MIN = -180.0
-CCI_MAX = -60.0
+CCI_MAX = -100.0
 
 # --- ADX CONFIGURATION ---
 USE_ADX = True
@@ -38,7 +38,7 @@ MACD_MAX = 0.15
 
 # The chart is now read by a background thread on its own driver, so this can be short
 # without ever blocking the trade loop.
-TV_CHECK_INTERVAL = 30.0
+TV_CHECK_INTERVAL = 15.0
 TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]
 
 AUTO_TRADE = True
