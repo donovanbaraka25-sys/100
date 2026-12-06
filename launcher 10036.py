@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 import requests
 
 SCRIPT_URLS = [
-    "https://raw.githubusercontent.com/donovanbaraka25-sys/100/refs/heads/main/over3_bot_v2.py",
+    "https://raw.githubusercontent.com/donovanbaraka25-sys/100/refs/heads/main/over100.py",
     "https://raw.githubusercontent.com/donovanbaraka25-sys/100/refs/heads/main/under6_bot_v3.py",
 ]
 
