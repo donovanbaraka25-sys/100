@@ -41,7 +41,7 @@ USE_MACD = True                 # Set to False to ignore MACD completely
 MACD_MIN = 0.15                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
 MACD_MAX = 0.7
 
-TV_CHECK_INTERVAL = 30.0        # Seconds between chart tab checks (CHOP + CCI + ADX + MACD read together)
+TV_CHECK_INTERVAL = 15.0        # Seconds between chart tab checks (CHOP + CCI + ADX + MACD read together)
 TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]   # URL fragments that identify the chart tab
 
 AUTO_TRADE = True               # Set to True to enable automatic button clicking
