@@ -33,8 +33,8 @@ ADX_MAX = 50.0
 
 # --- MACD HISTOGRAM CONFIGURATION ---
 USE_MACD = True
-MACD_MIN = -0.7
-MACD_MAX = 0.15
+MACD_MIN = -70.0
+MACD_MAX = -15.0
 
 # The chart is now read by a background thread on its own driver, so this can be short
 # without ever blocking the trade loop.
