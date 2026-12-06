@@ -23,7 +23,7 @@ import requests
 
 SCRIPT_URLS = [
     "https://raw.githubusercontent.com/donovanbaraka25-sys/100/refs/heads/main/over3_for_25_1s_index.py",
-    "https://raw.githubusercontent.com/donovanbaraka25-sys/100/refs/heads/main/over3%20for%2025%20index.py",
+    "https://raw.githubusercontent.com/donovanbaraka25-sys/100/refs/heads/main/under25%20(1).py",
 ]
 
 GITHUB_TOKEN = None  # only needed if the repo is private
