@@ -18,8 +18,8 @@ PREV_DIGIT_MAX = 4              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
 LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd least appearing digits
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
-CHOP_MIN = 45.0
-CHOP_MAX = 60.0
+CHOP_MIN = 40.0
+CHOP_MAX = 67.0
 
 # --- CCI CONFIGURATION ---
 USE_CCI = True
