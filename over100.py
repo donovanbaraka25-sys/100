@@ -787,23 +787,23 @@ start_performance_log_listener(driver)
 
 # --- MONITORING LOOP ---
 print("\n[ LIVE SPOT & 10-DIGIT PERCENTAGE TRACKER WITH LOSS/PROFIT DETECTION & LOSS HALT ]")
-print(f"Condition 1: Digits 0 and 1 must ALL be STRICTLY BELOW {ENTRY_THRESHOLD}% simultaneously")
-print(f"Condition 2: Previous tick's last digit must be between {PREV_DIGIT_MIN} and {PREV_DIGIT_MAX}")
+print(f"Condition 1: Digits 0 and 1 must ALL be STRICTLY BELOW 10.5 % simultaneously")
+print(f"")
 print(f"Condition 3: Difference between 1st least and 2nd least appearing digits must be >= {LEAST_PCT_DIFF_MIN}%")
 print(f"Condition 4: Most & 2nd Most appearing digits must be between {MOST_DIGIT_MIN} and {MOST_DIGIT_MAX}")
 print(f"Condition 5: Difference between 1st most and 2nd most appearing digits must be >= {MOST_PCT_DIFF_MIN}%")
-print(f"Condition 6: CHOP must be between {CHOP_MIN} and {CHOP_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
+print(f"Condition 6: CHOP must be between 10 and 30 (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
 if USE_CCI:
     print(f"Condition 7: CCI must be between {CCI_MIN} and {CCI_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
 if USE_ADX:
     print(f"Condition 8: ADX must be between {ADX_MIN} and {ADX_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
 if USE_MACD:
-    print(f"Condition 9: MACD histogram must be between {MACD_MIN} and {MACD_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
+    print(f"")
 print(f"Condition 10: Incoming last digit must match target entry digits {TARGET_ENTRY_DIGITS}")
 if CHECK_CONTRACT:
     print(f"Condition 11: Contract must be {REQUIRED_CONTRACT_TYPE} {REQUIRED_BARRIER} (auto-set: {AUTO_SET_CONTRACT})")
 if USE_CANDLE_COLOR:
-    print(f"Condition 12: Latest candle must be {CANDLE_REQUIRED_COLOR.upper()} (Close {'<' if CANDLE_REQUIRED_COLOR == 'red' else '>'} Open)")
+    print(f"TESTS")
 print("=" * 120)
 
 last_trade_time = 0
