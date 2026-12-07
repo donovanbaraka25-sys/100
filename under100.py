@@ -688,18 +688,18 @@ start_performance_log_listener(driver)
 
 # --- MONITORING LOOP ---
 print("\n[ LIVE SPOT & 10-DIGIT PERCENTAGE TRACKER WITH LOSS HALT ]")
-print(f"Condition 1: Digits 8 and 9 must ALL be STRICTLY BELOW {ENTRY_THRESHOLD}% simultaneously")
-print(f"Condition 2: Previous tick's last digit must be between {PREV_DIGIT_MIN} and {PREV_DIGIT_MAX}")
+print(f"Condition 1: Digits 8 and 9 must ALL be STRICTLY BELOW 11% simultaneously")
+print(f"")
 print(f"Condition 3: Difference between 1st least and 2nd least appearing digits must be > {LEAST_PCT_DIFF_MIN}%")
-print(f"Condition 4: CHOP must be between {CHOP_MIN} and {CHOP_MAX} (chart read in background every {TV_CHECK_INTERVAL}s)")
+print(f"Condition 4: CHOP must be between 10 TO 30 (chart read in background every {TV_CHECK_INTERVAL}s)")
 if USE_CCI:
     print(f"Condition 5: CCI must be between {CCI_MIN} and {CCI_MAX}")
 if USE_ADX:
     print(f"Condition 6: ADX must be between {ADX_MIN} and {ADX_MAX}")
 if USE_MACD:
-    print(f"Condition 7: MACD histogram must be between {MACD_MIN} and {MACD_MAX}")
+    print(f"")
 if USE_CANDLE_COLOR:
-    print(f"Condition 9: Latest candle must be {CANDLE_REQUIRED_COLOR.upper()} (Close {'<' if CANDLE_REQUIRED_COLOR == 'red' else '>'} Open)")
+    print(f"TESTS")
 if CHECK_CONTRACT:
     print(f"Condition 8: Contract must be {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER} (auto-set: {AUTO_SET_CONTRACT})")
 print("=" * 120)
