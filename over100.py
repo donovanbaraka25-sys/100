@@ -796,12 +796,12 @@ print(f"Condition 6: CHOP must be between 10 and 30 (chart tab checked every {in
 if USE_CCI:
     print(f"Condition 7: CCI must be between {CCI_MIN} and {CCI_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
 if USE_ADX:
-    print(f"Condition 8: ADX must be between {ADX_MIN} and {ADX_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
+    print(f"")
 if USE_MACD:
     print(f"")
-print(f"Condition 10: Incoming last digit must match target entry digits {TARGET_ENTRY_DIGITS}")
+print(f"")
 if CHECK_CONTRACT:
-    print(f"Condition 11: Contract must be {REQUIRED_CONTRACT_TYPE} {REQUIRED_BARRIER} (auto-set: {AUTO_SET_CONTRACT})")
+    print(f"Condition 7: Contract must be {REQUIRED_CONTRACT_TYPE} {REQUIRED_BARRIER} (auto-set: {AUTO_SET_CONTRACT})")
 if USE_CANDLE_COLOR:
     print(f"TESTS")
 print("=" * 120)
