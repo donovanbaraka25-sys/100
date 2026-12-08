@@ -23,8 +23,8 @@ MOST_DIGIT_MAX = 9              # MOST_DIGIT_MIN and MOST_DIGIT_MAX (4 to 9)
 MOST_PCT_DIFF_MIN = 0.0         # Minimum percentage difference between 1st and 2nd most appearing digits
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
-CHOP_MIN = 45.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
-CHOP_MAX = 70.0
+CHOP_MIN = 48.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
+CHOP_MAX = 65.0
 
 # --- CCI CONFIGURATION (read from the TradingView/chart tab) ---
 USE_CCI = True                  # Set to False to ignore CCI completely
