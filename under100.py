@@ -33,7 +33,7 @@ ADX_MAX = 50.0
 
 # --- MACD HISTOGRAM CONFIGURATION ---
 USE_MACD = True
-MACD_MIN = -0.7
+MACD_MIN = -7.7
 MACD_MAX = -0.00
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
