@@ -18,7 +18,7 @@ PREV_DIGIT_MAX = 4              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
 LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd least appearing digits
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
-CHOP_MIN = 50.0
+CHOP_MIN = 48.0
 CHOP_MAX = 67.0
 
 # --- CCI CONFIGURATION ---
@@ -34,7 +34,7 @@ ADX_MAX = 50.0
 # --- MACD HISTOGRAM CONFIGURATION ---
 USE_MACD = True
 MACD_MIN = -7.7
-MACD_MAX = -0.00
+MACD_MAX = -0.1
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
 # Red candle = latest candle's Close is BELOW its Open. Green (or flat) candle = no trade.
