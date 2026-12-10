@@ -23,7 +23,7 @@ MOST_DIGIT_MAX = 9              # MOST_DIGIT_MIN and MOST_DIGIT_MAX (4 to 9)
 MOST_PCT_DIFF_MIN = 0.0         # Minimum percentage difference between 1st and 2nd most appearing digits
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
-CHOP_MIN = 50.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
+CHOP_MIN = 48.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
 CHOP_MAX = 65.0
 
 # --- CCI CONFIGURATION (read from the TradingView/chart tab) ---
@@ -38,7 +38,7 @@ ADX_MAX = 50.0
 
 # --- MACD HISTOGRAM CONFIGURATION (read from the TradingView/chart tab) ---
 USE_MACD = True                 # Set to False to ignore MACD completely
-MACD_MIN = 0.00                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
+MACD_MIN = 0.1                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
 MACD_MAX = 7.7
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
