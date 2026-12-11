@@ -44,7 +44,7 @@ MACD_MAX = 0.7
 # --- CRSI CONFIGURATION (read from the TradingView/chart tab) ---
 USE_CRSI = True                 # Set to False to ignore CRSI completely
 CRSI_MIN = 5.0                 # CRSI must be between CRSI_MIN and CRSI_MAX (inclusive)
-CRSI_MAX = 100.0
+CRSI_MAX = 70.0
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
 # Red candle = latest candle's Close is BELOW its Open. Green (or flat) candle = no trade.
