@@ -39,7 +39,7 @@ MACD_MAX = -0.1
 # --- CRSI CONFIGURATION ---
 USE_CRSI = True
 CRSI_MIN = 5.0
-CRSI_MAX = 100.0
+CRSI_MAX = 70.0
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
 # Red candle = latest candle's Close is BELOW its Open. Green (or flat) candle = no trade.
