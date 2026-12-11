@@ -39,7 +39,7 @@ ADX_MAX = 60.0
 # --- MACD HISTOGRAM CONFIGURATION (read from the TradingView/chart tab) ---
 USE_MACD = True                 # Set to False to ignore MACD completely
 MACD_MIN = 0.1                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
-MACD_MAX = 7.7
+MACD_MAX = 0.7
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
 # Red candle = latest candle's Close is BELOW its Open. Green (or flat) candle = no trade.
