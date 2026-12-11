@@ -38,7 +38,7 @@ MACD_MAX = -0.1
 
 # --- CRSI CONFIGURATION ---
 USE_CRSI = True
-CRSI_MIN = 35.0
+CRSI_MIN = 5.0
 CRSI_MAX = 100.0
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
