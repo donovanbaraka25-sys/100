@@ -28,7 +28,7 @@ CHOP_MAX = 65.0
 # --- CCI CONFIGURATION (read from the TradingView/chart tab) ---
 USE_CCI = True                  # Set to False to ignore CCI completely
 CCI_MIN = 80.0                  # CCI must be between CCI_MIN and CCI_MAX (inclusive)
-CCI_MAX = 160.0                 # Adjust range as needed
+CCI_MAX = 200.0                 # Adjust range as needed
 
 # --- ADX CONFIGURATION (read from the TradingView/chart tab) ---
 USE_ADX = True                  # Set to False to ignore ADX completely
@@ -37,7 +37,7 @@ ADX_MAX = 60.0
 
 # --- MACD HISTOGRAM CONFIGURATION (read from the TradingView/chart tab) ---
 USE_MACD = True                 # Set to False to ignore MACD completely
-MACD_MIN = 0.1                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
+MACD_MIN = 0.0                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
 MACD_MAX = 0.7
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
