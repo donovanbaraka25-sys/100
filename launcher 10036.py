@@ -1,22 +1,21 @@
-"""Download two bot scripts from GitHub and open each one in its own
-Command Prompt tab (Windows Terminal), or its own cmd window if Windows
+"""Download two bot scripts from GitHub and run each one in its own
+Command Prompt tab (Windows Terminal), or its own console window if Windows
 Terminal isn't installed.
 
-Each bot gets its own console, so you can watch both live, and a crash or
-Ctrl+C in one never touches the other. The tab stays open after a bot stops
-so you can read any error.
+Nothing is saved to disk: each tab runs this same launcher in "--run" mode,
+which downloads the script into memory and executes it from there.
 
 Usage:
     python run_bots.py                 # uses SCRIPT_URLS below
     python run_bots.py URL1 URL2       # or pass your own URLs
-    python run_bots.py --dry-run       # download + prepare, but don't open windows
+    python run_bots.py --dry-run       # show what would open, but don't open it
 """
 import os
 import shutil
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+import traceback
 from urllib.parse import urlparse
 
 import requests
@@ -28,8 +27,7 @@ SCRIPT_URLS = [
 
 GITHUB_TOKEN = None  # only needed if the repo is private
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-BOTS_DIR = os.path.join(BASE_DIR, "bots")  # downloaded scripts are saved here
+SELF = os.path.abspath(__file__)
 
 
 def to_raw_url(url: str) -> str:
@@ -65,36 +63,57 @@ def fetch(url: str, token: str | None = None, timeout: int = 15, retries: int = 
     raise last_exc
 
 
-def write_bat(title: str, script_path: str) -> str:
-    """Create a small .bat that runs the bot and keeps the window open afterwards."""
-    bat_path = os.path.splitext(script_path)[0] + ".bat"
-    lines = [
-        "@echo off",
-        "chcp 65001 >nul",
-        "set PYTHONIOENCODING=utf-8",
-        f"title {title}",
-        f'cd /d "{BASE_DIR}"',
-        f'"{sys.executable}" -u "{script_path}"',
-        "set BOT_EXIT=%errorlevel%",
-        "echo.",
-        f"echo [{title}] Bot stopped with exit code %BOT_EXIT%.",
-        "pause",
-    ]
-    with open(bat_path, "w", encoding="utf-8", newline="\r\n") as f:
-        f.write("\n".join(lines) + "\n")
-    return bat_path
+def title_for(url: str, index: int) -> str:
+    return os.path.basename(urlparse(url).path) or f"script_{index}"
 
 
-def open_in_windows_terminal(bats: list[tuple[str, str]], dry_run: bool) -> bool:
+# ---------------------------------------------------------------- run mode
+def run_in_memory(url: str) -> None:
+    """Runs inside each tab: download the script into memory and execute it."""
+    title = title_for(url, 0)
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    try:
+        os.system(f"title {title}")
+    except Exception:
+        pass
+
+    try:
+        source = fetch(url, GITHUB_TOKEN)
+        print(f"[{title}] Fetched ({len(source)} chars), running from memory...\n")
+        code = compile(source, title, "exec")
+        sys.argv = [title]
+        namespace = {"__name__": "__main__", "__file__": title, "__builtins__": __builtins__}
+        exec(code, namespace)
+        print(f"\n[{title}] Bot finished.")
+    except KeyboardInterrupt:
+        print(f"\n[{title}] Stopped by Ctrl+C.")
+    except SystemExit as exc:
+        print(f"\n[{title}] Bot exited with code {exc.code}.")
+    except Exception:
+        print(f"\n[{title}] Bot crashed:\n")
+        traceback.print_exc()
+
+    try:
+        input("\nPress Enter to close this tab...")
+    except (EOFError, KeyboardInterrupt):
+        pass
+
+
+# ------------------------------------------------------------ launcher mode
+def open_in_windows_terminal(jobs: list[tuple[str, str]], dry_run: bool) -> bool:
     """Open every bot as a tab in one Windows Terminal window. Returns False if wt is unavailable."""
     wt = shutil.which("wt")
     if not wt and not dry_run:
         return False
     cmd = [wt or "wt"]
-    for i, (title, bat) in enumerate(bats):
+    for i, (title, url) in enumerate(jobs):
         if i:
             cmd.append(";")  # wt's separator between tab commands
-        cmd += ["new-tab", "--title", title, bat]
+        cmd += ["new-tab", "--title", title, sys.executable, "-u", SELF, "--run", url]
     if dry_run:
         print("Would run:", subprocess.list2cmdline(cmd))
         return True
@@ -105,24 +124,24 @@ def open_in_windows_terminal(bats: list[tuple[str, str]], dry_run: bool) -> bool
         return False
 
 
-def open_in_separate_windows(bats: list[tuple[str, str]], dry_run: bool) -> None:
-    """Fallback: one classic cmd window per bot."""
-    for title, bat in bats:
+def open_in_separate_windows(jobs: list[tuple[str, str]], dry_run: bool) -> None:
+    """Fallback: one classic console window per bot."""
+    for title, url in jobs:
+        cmd = [sys.executable, "-u", SELF, "--run", url]
         if dry_run:
-            print(f"Would open a new cmd window for {title}: {bat}")
+            print(f"Would open a new console for {title}: {subprocess.list2cmdline(cmd)}")
             continue
-        subprocess.Popen([bat], creationflags=subprocess.CREATE_NEW_CONSOLE)
-
-
-def pause_if_interactive(message: str = "\nPress Enter to exit...") -> None:
-    try:
-        input(message)
-    except EOFError:
-        pass
+        subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
 
 def main() -> None:
     args = sys.argv[1:]
+
+    # Hidden mode used by each tab.
+    if args and args[0] == "--run":
+        run_in_memory(args[1])
+        return
+
     dry_run = "--dry-run" in args
     urls = [a for a in args if a != "--dry-run"] or SCRIPT_URLS
 
@@ -130,43 +149,13 @@ def main() -> None:
         print("This launcher opens Command Prompt tabs, so it needs Windows.")
         return
 
-    os.makedirs(BOTS_DIR, exist_ok=True)
+    jobs = [(title_for(url, i), url) for i, url in enumerate(urls, start=1)]
 
-    # 1) Download both files at the same time.
-    with ThreadPoolExecutor(max_workers=len(urls)) as pool:
-        futures = [(url, pool.submit(fetch, url, GITHUB_TOKEN)) for url in urls]
+    if not open_in_windows_terminal(jobs, dry_run):
+        print("Windows Terminal (wt) not found - opening separate console windows instead.")
+        open_in_separate_windows(jobs, dry_run)
 
-    # 2) Save each one and create its .bat launcher.
-    bats: list[tuple[str, str]] = []
-    failed = False
-    for index, (url, future) in enumerate(futures, start=1):
-        title = os.path.basename(urlparse(url).path) or f"script_{index}"
-        try:
-            source = future.result()
-        except Exception as exc:
-            failed = True
-            print(f"[{title}] FETCH FAILED: {exc}")
-            continue
-
-        script_path = os.path.join(BOTS_DIR, f"{index}_{title}")
-        with open(script_path, "w", encoding="utf-8") as f:
-            f.write(source)
-        bats.append((title, write_bat(title, script_path)))
-        print(f"[{title}] Fetched ({len(source)} chars) -> {script_path}")
-
-    if not bats:
-        print("\nNothing to run.")
-        pause_if_interactive()
-        return
-
-    # 3) Open each bot in its own tab (or window).
-    if not open_in_windows_terminal(bats, dry_run):
-        print("Windows Terminal (wt) not found - opening separate cmd windows instead.")
-        open_in_separate_windows(bats, dry_run)
-
-    print(f"\nOpened {len(bats)} / {len(urls)} bots in separate tabs.")
-    if failed:
-        pause_if_interactive()
+    print(f"Opened {len(jobs)} bots in separate tabs. Nothing was saved to disk.")
 
 
 if __name__ == "__main__":
