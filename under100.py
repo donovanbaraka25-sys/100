@@ -8,71 +8,73 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.action_chains import ActionChains
 
 # --- STRATEGY CONFIGURATION ---
-ENTRY_THRESHOLD = 12.5          # Digits 0 and 1 must both be BELOW this percentage
-TARGET_ENTRY_DIGITS = [0, 1]    # Valid entry digits to trade when conditions are met
+ENTRY_THRESHOLD = 12.7          # Digits 8 and 9 must both be BELOW this percentage
+TARGET_ENTRY_DIGITS = [8, 9]       # Valid entry digits to trade when conditions are met
 
-PREV_DIGIT_MIN = 5              # The previous tick's last digit must be between
-PREV_DIGIT_MAX = 9              # PREV_DIGIT_MIN and PREV_DIGIT_MAX (5 to 9)
+PREV_DIGIT_MIN = 0              # The previous tick's last digit must be between
+PREV_DIGIT_MAX = 4              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
 
 # --- LEAST DIGIT SPREAD/DIFFERENCE FILTER ---
-LEAST_PCT_DIFF_MIN = 0.0        # Minimum percentage difference between 1st least and 2nd least appearing digits
+LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd least appearing digits
 
 # --- MOST DIGIT CONFIGURATION (only the single most appearing digit is checked) ---
-MOST_DIGIT_MIN = 4              # The most appearing digit must be between
-MOST_DIGIT_MAX = 9              # MOST_DIGIT_MIN and MOST_DIGIT_MAX
+MOST_DIGIT_MIN = 0              # The most appearing digit must be between
+MOST_DIGIT_MAX = 6              # MOST_DIGIT_MIN and MOST_DIGIT_MAX (inclusive)
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
-CHOP_MIN = 48.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
-CHOP_MAX = 65.0
+CHOP_MIN = 48.0
+CHOP_MAX = 67.0
 
-# --- CCI CONFIGURATION (read from the TradingView/chart tab) ---
-USE_CCI = True                  # Set to False to ignore CCI completely
-CCI_MIN = 80.0                  # CCI must be between CCI_MIN and CCI_MAX (inclusive)
-CCI_MAX = 200.0                 # Adjust range as needed
+# --- CCI CONFIGURATION ---
+USE_CCI = True
+CCI_MIN = -180.0
+CCI_MAX = -80.0
 
-# --- ADX CONFIGURATION (read from the TradingView/chart tab) ---
-USE_ADX = True                  # Set to False to ignore ADX completely
-ADX_MIN = 18.0                  # ADX must be between ADX_MIN and ADX_MAX (inclusive)
+# --- ADX CONFIGURATION ---
+USE_ADX = True
+ADX_MIN = 18.0
 ADX_MAX = 60.0
 
-# --- MACD HISTOGRAM CONFIGURATION (read from the TradingView/chart tab) ---
-USE_MACD = True                 # Set to False to ignore MACD completely
-MACD_MIN = 0.0                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
-MACD_MAX = 0.7
+# --- MACD HISTOGRAM CONFIGURATION ---
+USE_MACD = True
+MACD_MIN = -7.7
+MACD_MAX = -0.03
 
-# --- ATR CONFIGURATION (read from the TradingView/chart tab) ---
-USE_ATR = True                  # Set to False to ignore ATR completely
-ATR_MIN = 0.8                   # ATR must be between ATR_MIN and ATR_MAX (inclusive)
+# --- ATR CONFIGURATION ---
+USE_ATR = True
+ATR_MIN = 0.8
 ATR_MAX = 1.2
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
 # Red candle = latest candle's Close is BELOW its Open. Green (or flat) candle = no trade.
 USE_CANDLE_COLOR = True
-CANDLE_REQUIRED_COLOR = "green"      # only trade when the latest candle is this color ("red" or "green")
+CANDLE_REQUIRED_COLOR = "red"      # only trade when the latest candle is this color ("red" or "green")
 CANDLE_MAX_AGE_SECONDS = 30.0      # if the chart reading is older than this, the color counts as unknown (no trade)
 
-TV_CHECK_INTERVAL = 15.0        # Seconds between chart tab checks (CHOP + CCI + ADX + MACD read together)
-TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]   # URL fragments that identify the chart tab
+# The chart is now read by a background thread on its own driver, so this can be short
+# without ever blocking the trade loop.
+TV_CHECK_INTERVAL = 15.0
+TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]
 
-AUTO_TRADE = True               # Set to True to enable automatic button clicking
-COOLDOWN_SECONDS = 10            # Pause between trade triggers
-LOSS_HALT_SECONDS = 120          # Lockout duration after a losing trade
+AUTO_TRADE = True
+COOLDOWN_SECONDS = 10
+LOSS_HALT_SECONDS = 120
 
 # Leave empty ("") to automatically click the main green Buy button,
 # or set a word from the button text, e.g., "buy".
 BUTTON_KEYWORD = ""
-LOOP_DELAY = 0.1                # Fast check for incoming network packets
+LOOP_DELAY = 0.02               # Faster loop poll (was 0.1)
 
-# --- CONTRACT CHECK / AUTO-SET (Over 3) ---
-CHECK_CONTRACT = True            # Verify the contract is Over 3 before buying
-AUTO_SET_CONTRACT = True         # If not Over 3, click Over then 3 automatically
-REQUIRED_CONTRACT_TYPE = "DIGITOVER"   # What DTrader reports for Over
-CONTRACT_BUTTON_LABEL = "Over"         # Text of the Over/Under toggle button to click
-REQUIRED_BARRIER = "3"
-SETUP_RETRY_SECONDS = 12.0       # Minimum gap between auto-set attempts
-DEBUG_CLICKS = True              # Print what the auto-set clicks (turn off once it works)
+# --- CONTRACT CHECK / AUTO-SET (Under 6) ---
+CHECK_CONTRACT = True
+AUTO_SET_CONTRACT = True
+REQUIRED_CONTRACT_TYPE = "DIGITUNDER"
+CONTRACT_BUTTON_LABEL = "Under"
+REQUIRED_BARRIER = "6"
+SETUP_RETRY_SECONDS = 12.0
+DEBUG_CLICKS = True
 
-# Connect to active Chrome instance with performance logging enabled (required to sniff live WS ticks)
+# --- CONNECT TO CHROME (main driver: DTrader tab, ticks, clicks) ---
 chrome_options = Options()
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
 chrome_options.set_capability("goog:loggingPrefs", {"performance": "ALL"})
@@ -84,15 +86,24 @@ except Exception as e:
     print(f"[✗] Connection error: {e}")
     exit()
 
+# Second, independent connection used ONLY for reading the chart tab in the background.
+driver_tv = None
+try:
+    tv_options = Options()
+    tv_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
+    driver_tv = webdriver.Chrome(options=tv_options)
+    print("[✓] Second driver connected for chart reading.")
+except Exception as e:
+    print(f"[!] Couldn't open the second driver for the chart: {e}")
+
 
 # --- TAB MANAGEMENT ---
-# Only one thread may drive the browser at a time, because tab switching affects every call.
 driver_lock = threading.RLock()
 tab_handles = {"dtrader": None, "tv": None}
 
 
 def find_tabs(driver):
-    """Finds the DTrader tab and chart tab via Chrome's debug endpoint (no tab switching, so nothing can hang)."""
+    """Finds the DTrader tab and chart tab via Chrome's debug endpoint (no tab switching)."""
     try:
         with urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=3) as r:
             targets = json.loads(r.read().decode())
@@ -136,13 +147,13 @@ else:
     print("[✗] Couldn't find the DTrader tab. Open it in the debug Chrome window first.")
     exit()
 
-if tab_handles["tv"]:
+if tab_handles["tv"] and driver_tv is not None:
     print("[✓] TradingView/chart tab found.")
 else:
-    print("[!] TradingView/chart tab NOT found. CHOP/CCI/ADX/MACD/ATR/candle color can't be read, so no trades will fire until it is open.")
+    print("[!] Chart tab or second driver NOT available. CHOP/CCI/ADX/MACD/ATR/candle color can't be read, so no trades will fire.")
 
 
-# --- CHART TAB INDICATOR CHECK (CHOP + CCI + ADX + MACD) ---
+# --- CHART TAB INDICATOR READING (CHOP + CCI + ADX + MACD) ---
 tv_state = {
     "chop": None,
     "cci": None,
@@ -153,19 +164,8 @@ tv_state = {
     "candle_open": None,
     "candle_close": None,
     "candle_time": 0.0,      # when the candle color was last read
-    "last_check": 0.0,
 }
 
-# Finds the legend row for an indicator (e.g. "CHOP 14 54.83", "CCI 20 −226.30" or "ADX 14 14 27.45").
-# Special minus/dash characters (U+2212, U+2013, U+2014) are converted to a normal "-" first,
-# so negative values keep their sign.
-# It needs enough numbers after the indicator name to reach the value.
-# `pref` is the preferred position of the value among those numbers:
-#   CHOP / CCI have one period number  -> value is index 1
-#   ADX has two (smoothing + DI length) -> value is index 2. A row with fewer numbers (e.g. just the
-#   title "ADX 14 14") is skipped so the search climbs to the parent row that includes the value.
-#   MACD "12 26 close 9 EMA EMA 64.33 419.99 355.65" -> numbers are 12, 26, 9, histogram, MACD, signal
-#   so the histogram is index 3.
 TV_INDICATORS_JS = """
 function readIndicator(name, lo, hi, pref) {
     const re = new RegExp(name, 'i');
@@ -236,10 +236,10 @@ def needed_keys():
     return keys
 
 
-def scan_frames_for_indicators(driver, found, depth=0):
+def scan_frames_for_indicators(drv, found, depth=0):
     """Reads indicators from the current document, then searches iframes until everything needed is found."""
     try:
-        res = driver.execute_script(TV_INDICATORS_JS)
+        res = drv.execute_script(TV_INDICATORS_JS)
     except Exception:
         res = None
     if res:
@@ -251,109 +251,67 @@ def scan_frames_for_indicators(driver, found, depth=0):
         return
 
     try:
-        frames = driver.find_elements(By.TAG_NAME, "iframe")
+        frames = drv.find_elements(By.TAG_NAME, "iframe")
     except Exception:
         return
 
     for frame in frames:
         try:
-            driver.switch_to.frame(frame)
+            drv.switch_to.frame(frame)
         except Exception:
             continue
         try:
-            scan_frames_for_indicators(driver, found, depth + 1)
+            scan_frames_for_indicators(drv, found, depth + 1)
         finally:
             try:
-                driver.switch_to.parent_frame()
+                drv.switch_to.parent_frame()
             except Exception:
                 pass
         if all(found.get(k) is not None for k in needed_keys()):
             return
 
 
-def check_tradingview_tab(driver):
-    """Switches to the chart tab, reads CHOP (and CCI/ADX/MACD), then switches back to DTrader."""
-    if not tab_handles["tv"] or not tab_handles["dtrader"]:
-        return None
+def tv_worker():
+    """Background thread: keeps tv_state fresh using its own driver, parked on the chart tab.
+    The main trade loop never waits on this; it just reads the cached values."""
+    try:
+        driver_tv.switch_to.window(tab_handles["tv"])
+    except Exception as e:
+        print(f"[!] Chart driver couldn't attach to the chart tab: {e}")
+        return
 
-    found = {"chop": None, "cci": None, "adx": None, "macd": None, "atr": None, "candle": None}
-    with driver_lock:
+    last_print = {}
+    while True:
+        found = {"chop": None, "cci": None, "adx": None, "macd": None, "atr": None, "candle": None}
         try:
-            driver.switch_to.window(tab_handles["tv"])
-            driver.switch_to.default_content()
-            time.sleep(0.3)  # give the legend a moment to render
-            scan_frames_for_indicators(driver, found)
+            driver_tv.switch_to.default_content()
+            scan_frames_for_indicators(driver_tv, found)
         except Exception as e:
-            print(f"\n[!] Chart tab check failed: {str(e)[:100]}")
-        finally:
-            try:
-                driver.switch_to.default_content()
-            except Exception:
-                pass
-            try:
-                driver.switch_to.window(tab_handles["dtrader"])
-                driver.switch_to.default_content()
-            except Exception:
-                pass
-    return found
+            print(f"\n[!] Chart read failed: {str(e)[:100]}")
+
+        for k in ("chop", "cci", "adx", "macd", "atr"):
+            if found.get(k) is not None:
+                tv_state[k] = float(found[k]["v"])
+                last_print[k] = found[k]["t"]
+
+        if found.get("candle") is not None:
+            tv_state["candle"] = found["candle"]["color"]
+            tv_state["candle_open"] = found["candle"]["o"]
+            tv_state["candle_close"] = found["candle"]["c"]
+            tv_state["candle_time"] = time.time()
+
+        for k in needed_keys():
+            if found.get(k) is None:
+                if k == "candle":
+                    print("\n[!] CANDLE not found on chart tab (the O/H/L/C values must be visible in the chart legend)")
+                else:
+                    print(f"\n[!] {k.upper()} not found on chart tab (is the indicator on the chart?)")
+
+        time.sleep(TV_CHECK_INTERVAL)
 
 
-def refresh_indicators():
-    """Refreshes CHOP, CCI, ADX and MACD from the chart tab every TV_CHECK_INTERVAL seconds."""
-    now = time.time()
-    if now - tv_state["last_check"] > TV_CHECK_INTERVAL:
-        tv_state["last_check"] = now
-        found = check_tradingview_tab(driver)
-        if found is None:
-            return
-
-        parts = []
-        if found.get("chop") is not None:
-            tv_state["chop"] = float(found["chop"]["v"])
-            parts.append(f"CHOP: {tv_state['chop']} ('{found['chop']['t']}')")
-        else:
-            print("\n[!] CHOP not found on chart tab (is the CHOP indicator on the chart?)")
-
-        if USE_CCI:
-            if found.get("cci") is not None:
-                tv_state["cci"] = float(found["cci"]["v"])
-                parts.append(f"CCI: {tv_state['cci']} ('{found['cci']['t']}')")
-            else:
-                print("\n[!] CCI not found on chart tab (add the CCI indicator to the chart via Indicators)")
-
-        if USE_ADX:
-            if found.get("adx") is not None:
-                tv_state["adx"] = float(found["adx"]["v"])
-                parts.append(f"ADX: {tv_state['adx']} ('{found['adx']['t']}')")
-            else:
-                print("\n[!] ADX not found on chart tab (add the ADX indicator to the chart via Indicators)")
-
-        if USE_MACD:
-            if found.get("macd") is not None:
-                tv_state["macd"] = float(found["macd"]["v"])
-                parts.append(f"MACD: {tv_state['macd']} ('{found['macd']['t']}')")
-            else:
-                print("\n[!] MACD not found on chart tab (add the MACD indicator to the chart via Indicators)")
-
-        if USE_ATR:
-            if found.get("atr") is not None:
-                tv_state["atr"] = float(found["atr"]["v"])
-                parts.append(f"ATR: {tv_state['atr']} ('{found['atr']['t']}')")
-            else:
-                print("\n[!] ATR not found on chart tab (add the ATR indicator to the chart via Indicators)")
-
-        if USE_CANDLE_COLOR:
-            if found.get("candle") is not None:
-                tv_state["candle"] = found["candle"]["color"]
-                tv_state["candle_open"] = found["candle"]["o"]
-                tv_state["candle_close"] = found["candle"]["c"]
-                tv_state["candle_time"] = time.time()
-                parts.append(f"CANDLE: {tv_state['candle']} (O {tv_state['candle_open']} -> C {tv_state['candle_close']})")
-            else:
-                print("\n[!] CANDLE not found on chart tab (the O/H/L/C values must be visible in the chart legend)")
-
-        if parts:
-            print("\n[TV] Updated from chart tab -> " + " | ".join(parts))
+if tab_handles["tv"] and driver_tv is not None:
+    threading.Thread(target=tv_worker, daemon=True).start()
 
 
 # --- LIVE TICK FEED & CONTRACT SNIFFER ---
@@ -367,42 +325,23 @@ tick_state = {
     "status": "not started",
 }
 
-# --- ZERO-DIGIT FIX: keep trailing zeros in the spot price (3068.080 must end in 0, not 8) ---
-decimals_state = {"places": None, "seen": 0}
-
-
-def format_quote(quote_val, pip_size=None):
-    """Returns the quote as text with the symbol's real number of decimals (keeps trailing zeros)."""
-    if pip_size is not None:
-        decimals_state["places"] = int(pip_size)      # Deriv sends this with every tick (3 for R_25)
-        places = decimals_state["places"]
-    elif decimals_state["places"] is not None:
-        places = decimals_state["places"]
-    else:
-        s = str(quote_val)
-        seen = len(s.split(".")[1]) if "." in s else 0
-        decimals_state["seen"] = max(decimals_state["seen"], seen)
-        places = decimals_state["seen"]
-    return f"{float(quote_val):.{places}f}"
-
-
 contract_state = {
     "contract_id": None,
-    "status": "idle",        # idle, open, won, lost
+    "status": "idle",
     "profit": 0.0,
     "total_wins": 0,
     "total_losses": 0,
     "net_profit": 0.0,
-    "loss_cooldown_until": 0.0  # Timestamp tracking the loss lockout
+    "loss_cooldown_until": 0.0
 }
 
-# --- OVER 3 CONTRACT CHECK / AUTO-SET ---
-proposal_state = {}              # latest proposal per contract type: {"DIGITOVER": {"barrier": "3", "time": ...}}
+# --- UNDER 6 CONTRACT CHECK / AUTO-SET ---
+proposal_state = {}
 setup_state = {"last_attempt": 0.0, "running": False}
 setup_state_lock = threading.Lock()
 
 
-def contract_is_over_3():
+def contract_is_set():
     """True if the contract DTrader is currently quoting is the required type + barrier."""
     if not CHECK_CONTRACT:
         return True, "contract check off"
@@ -418,45 +357,31 @@ def contract_is_over_3():
     return True, f"{REQUIRED_CONTRACT_TYPE} {p['barrier']} confirmed"
 
 
-# Finds the visible element whose text is exactly `label`.
-# If `scope` is given (e.g. "Last digit prediction"), the element must sit inside a panel that contains that
-# text (so "3" can't match chart axis numbers). Returns the clickable element (the Python side clicks it).
 FIND_TEXT_JS = """
-const label = (arguments[0] || '').trim();
-const scope = (arguments[1] || '').trim().toLowerCase();
-const visible = e => !!e && e.getClientRects().length > 0;
-const norm = e => (e.innerText || e.textContent || '').replace(/\\s+/g, ' ').trim();
-const clickableSelector = 'button, [role="button"], [role="tab"], [role="radio"], label';
-
-function inScope(el) {
-    if (!scope) return true;
-    let node = el;
-    for (let i = 0; i < 12 && node; i++, node = node.parentElement) {
-        const text = norm(node).toLowerCase();
-        if (text.length > 800) return false;
-        if (text.includes(scope)) return true;
-    }
-    return false;
+const label = arguments[0];
+const scope = (arguments[1] || '').toLowerCase();
+const visible = e => e.getClientRects().length > 0;
+const ownText = e => Array.from(e.childNodes).filter(n => n.nodeType === 3)
+    .map(n => n.textContent).join('').trim();
+const all = Array.from(document.querySelectorAll('button, [role], label, input, div, span, p'));
+let cands = all.filter(e => visible(e) &&
+    (ownText(e) === label || ((e.innerText || '').trim() === label && e.children.length <= 1)));
+if (scope) {
+    cands = cands.filter(e => {
+        let n = e.parentElement;
+        for (let i = 0; i < 10 && n; i++, n = n.parentElement) {
+            const t = (n.innerText || '').toLowerCase();
+            if (t.length > 800) return false;
+            if (t.includes(scope)) return true;
+        }
+        return false;
+    });
 }
-
-// Prefer actual controls with an exact visible label; this avoids clicking a
-// chart/statistic that happens to contain the same digit or word.
-let controls = Array.from(document.querySelectorAll(clickableSelector))
-    .filter(el => visible(el) && norm(el) === label && inScope(el));
-if (controls.length) {
-    controls.sort((a, b) => norm(a).length - norm(b).length);
-    return controls[0];
-}
-
-// Fallback for custom React controls whose clickable wrapper has no semantic role.
-const leaves = Array.from(document.querySelectorAll('div, span, p'))
-    .filter(el => visible(el) && norm(el) === label && inScope(el));
-if (!leaves.length) return null;
-const el = leaves[0];
-return el.closest(clickableSelector) || el;
+if (!cands.length) return null;
+const el = cands[0];
+return el.closest('button, [role="button"], [role="tab"], [role="radio"], label') || el;
 """
 
-# Debug helper: returns the HTML around the "Last digit prediction" header so we can see how the digits are built.
 DUMP_JS = """
 const scope = arguments[0].toLowerCase();
 const hits = Array.from(document.querySelectorAll('*')).filter(e =>
@@ -525,8 +450,8 @@ def click_by_text(driver, label, scope=None):
     return ok
 
 
-def wait_for_over_3(since, timeout=4.0):
-    """Waits for DTrader to send a NEW proposal that matches the required contract (listener thread fills proposal_state)."""
+def wait_for_contract(since, timeout=4.0):
+    """Waits for DTrader to send a NEW proposal that matches the required contract."""
     end = time.time() + timeout
     while time.time() < end:
         p = proposal_state.get(REQUIRED_CONTRACT_TYPE)
@@ -536,24 +461,22 @@ def wait_for_over_3(since, timeout=4.0):
     return False
 
 
-def ensure_over_3(driver):
-    """Clicks Over, waits for the digit grid, then clicks the barrier digit (retrying) until DTrader confirms."""
+def ensure_contract(driver):
+    """Clicks Under, waits for the digit grid, then clicks the barrier digit (retrying) until DTrader confirms."""
     t0 = time.time()
     with driver_lock:
         type_clicked = click_by_text(driver, CONTRACT_BUTTON_LABEL)
     if not type_clicked:
         return False, f"couldn't find the {CONTRACT_BUTTON_LABEL} button on the page"
 
-    # Do not hold driver_lock while the page redraws or proposals arrive.
-    if wait_for_over_3(t0, timeout=0.8):
+    # Wait outside driver_lock so tick processing and the network listener can continue.
+    if wait_for_contract(t0, timeout=0.8):
         return True, f"set to {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}"
 
     other = "4" if str(REQUIRED_BARRIER) != "4" else "5"
     for attempt in range(1, 4):
         t1 = time.time()
         if attempt == 2:
-            # Bounce off another digit in case the barrier was already selected
-            # (a repeat click may not send a fresh proposal).
             with driver_lock:
                 click_by_text(driver, other, "Last digit prediction")
             time.sleep(0.2)
@@ -561,15 +484,15 @@ def ensure_over_3(driver):
         with driver_lock:
             digit_clicked = click_by_text(driver, str(REQUIRED_BARRIER), "Last digit prediction")
         if not digit_clicked:
-            time.sleep(0.5)
+            time.sleep(0.2)
             continue
-        if wait_for_over_3(t1, timeout=1.0):
+        if wait_for_contract(t1, timeout=1.0):
             return True, f"set to {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}"
     return False, f"clicked {CONTRACT_BUTTON_LABEL} but couldn't get digit {REQUIRED_BARRIER} confirmed by DTrader"
 
 
-def schedule_over_3_setup(driver):
-    """Run the slow contract UI setup outside the tick-processing loop."""
+def schedule_contract_setup(driver):
+    """Set the contract on a worker thread so retries never block the tick loop."""
     now = time.time()
     with setup_state_lock:
         if setup_state["running"]:
@@ -581,8 +504,8 @@ def schedule_over_3_setup(driver):
 
     def run_setup():
         try:
-            ok, message = ensure_over_3(driver)
-            print(f"\n[⚙] Setting contract to Over {REQUIRED_BARRIER}: {'✓' if ok else '✗'} {message}")
+            ok, message = ensure_contract(driver)
+            print(f"\n[⚙] Setting contract to {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}: {'✓' if ok else '✗'} {message}")
         except Exception as exc:
             print(f"\n[⚙] Contract setup failed: {str(exc)[:120]}")
         finally:
@@ -621,10 +544,14 @@ def start_performance_log_listener(driver):
                                     epoch = tick_data.get("epoch")
                                     # Skip a tick that was already processed (duplicate frame in the log)
                                     if quote_val is not None and epoch != tick_state.get("epoch"):
-                                        quote_str = format_quote(quote_val, tick_data.get("pip_size"))
-                                        digits_only = quote_str.replace(".", "").replace("-", "")
-                                        if len(digits_only) >= 1:
-                                            digit = int(digits_only[-1])
+                                        # Format with the symbol's real decimal places so 528.8 becomes "528.80"
+                                        pip = tick_data.get("pip_size")
+                                        if pip is not None:
+                                            quote_str = f"{float(quote_val):.{int(pip)}f}"
+                                        else:
+                                            quote_str = str(quote_val)
+                                        if len(quote_str) >= 1:
+                                            digit = int(quote_str[-1])
                                             # Previous digit = last digit of the PREVIOUS tick's spot price
                                             # (None until the second tick arrives)
                                             prev_digit = tick_state["digit"]
@@ -638,12 +565,11 @@ def start_performance_log_listener(driver):
                                                 status="streaming",
                                             )
 
-                            # 2. Parse Contract Results (Win / Loss Detection + Halt)
+                            # 2. Parse Contract Results (Win / Loss Detection + Halt Trigger)
                             if "proposal_open_contract" in payload or "buy" in payload:
                                 data = json.loads(payload)
                                 msg_type = data.get("msg_type")
 
-                                # Capture buy confirmation
                                 if msg_type == "buy":
                                     buy_info = data.get("buy", {})
                                     c_id = buy_info.get("contract_id")
@@ -652,10 +578,9 @@ def start_performance_log_listener(driver):
                                         contract_state["status"] = "open"
                                         print(f"\n[+] Contract Purchased | ID: {c_id}")
 
-                                # Capture final contract settlement updates
                                 elif msg_type == "proposal_open_contract":
                                     poc = data.get("proposal_open_contract", {})
-                                    if poc.get("is_sold") == 1:  # Contract settled
+                                    if poc.get("is_sold") == 1:
                                         profit = float(poc.get("profit", 0.0))
                                         contract_state["profit"] = profit
                                         contract_state["net_profit"] += profit
@@ -687,23 +612,27 @@ def start_performance_log_listener(driver):
                         pass
             except Exception as e:
                 tick_state["status"] = f"log error: {str(e)[:50]}"
-            time.sleep(0.05)
+            time.sleep(0.02)
 
     threading.Thread(target=run, daemon=True).start()
 
 
+# Cheaper scan: only looks at leaf elements and skips anything too long to be a percentage.
+DIGIT_PCT_JS = """
+const out = [];
+for (const el of document.querySelectorAll('*')) {
+    if (el.children.length !== 0) continue;
+    const t = el.textContent.trim();
+    if (t.length < 8 && /^\\d+(\\.\\d+)?%$/.test(t)) out.push(t);
+}
+return out;
+"""
+
+
 def extract_all_digit_percentages(driver):
     """Pulls all 10 digit percentages from the DTrader DOM stats table."""
-    js_code = """
-    let allNodes = Array.from(document.querySelectorAll('*'));
-    let pctNodes = allNodes.filter(el => {
-        let text = el.innerText ? el.innerText.trim() : '';
-        return /^\\d+(\\.\\d+)?%$/.test(text) && el.children.length === 0;
-    });
-    return pctNodes.map(el => el.innerText.trim());
-    """
     try:
-        raw_results = driver.execute_script(js_code)
+        raw_results = driver.execute_script(DIGIT_PCT_JS)
         cleaned = [float(val.replace("%", "").strip()) for val in raw_results]
         if len(cleaned) >= 10:
             digit_stats = cleaned[-10:]
@@ -713,113 +642,82 @@ def extract_all_digit_percentages(driver):
         return None, f"JS error: {str(e)[:100]}"
 
 
-def list_purchase_buttons(driver):
-    """Find purchase buttons in one browser-side scan instead of many WebDriver calls."""
-    js = """
-    const keyword = (arguments[0] || '').toLowerCase();
-    const visible = el => {
-        const r = el.getBoundingClientRect();
-        const s = getComputedStyle(el);
-        return r.width > 0 && r.height > 0 &&
-               s.display !== 'none' && s.visibility !== 'hidden';
-    };
-    const buttons = Array.from(document.querySelectorAll('button')).filter(visible);
-    const matches = buttons.filter(el => {
-        const id = el.id || '';
-        const cls = typeof el.className === 'string' ? el.className : '';
-        const text = (el.innerText || el.textContent || '').trim().replace(/\\s+/g, ' ');
-        const lower = text.toLowerCase();
-        const purchase = id.toLowerCase().includes('purchase') ||
-            cls.toLowerCase().includes('btn-purchase') ||
-            lower.startsWith('buy') || lower.includes('payout');
-        const label = `id='${id}' text='${text}'`;
-        return purchase && (!keyword || label.toLowerCase().includes(keyword));
-    });
-    if (!matches.length) return {status: 'missing'};
+# One-shot JS click: finds and clicks the Buy button in a single browser round-trip (~ms, not seconds).
+CLICK_BUY_JS = """
+const kw = (arguments[0] || '').toLowerCase();
+for (const b of document.querySelectorAll('button')) {
+    if (!b.getClientRects().length) continue;
+    const id = (b.id || '').toLowerCase();
+    const cls = String(b.className || '');
+    const txt = (b.innerText || '').trim().toLowerCase();
+    const isBuy = id.includes('purchase') || cls.includes('btn-purchase')
+                  || txt.startsWith('buy') || txt.includes('payout');
+    if (!isBuy) continue;
+    if (kw && !(id + ' ' + txt).includes(kw)) continue;
+    if (b.disabled) return {ok: false, why: 'Buy button disabled: ' + txt};
+    b.click();
+    return {ok: true, label: id + ' | ' + txt.replace(/\\n/g, ' ')};
+}
+return {ok: false, why: 'No Buy button found'};
+"""
 
-    const el = matches.find(button =>
-        !button.disabled && button.getAttribute('disabled') === null &&
-        button.getAttribute('aria-disabled') !== 'true'
-    ) || matches[0];
-    const id = el.id || '';
-    const text = (el.innerText || el.textContent || '').trim().replace(/\\s+/g, ' ');
-    const enabled = !el.disabled && el.getAttribute('disabled') === null &&
-        el.getAttribute('aria-disabled') !== 'true';
-    return {
-        status: 'found',
-        element: el,
-        label: `id='${id}' text='${text}'`,
-        enabled: enabled
-    };
-    """
-    result = driver.execute_script(js, BUTTON_KEYWORD)
-    if not result or result.get("status") != "found":
-        return []
-    return [(result["element"], result["label"], result["enabled"])]
+LIST_BUY_JS = """
+const out = [];
+for (const b of document.querySelectorAll('button')) {
+    if (!b.getClientRects().length) continue;
+    const id = (b.id || '').toLowerCase();
+    const cls = String(b.className || '');
+    const txt = (b.innerText || '').trim().toLowerCase();
+    if (id.includes('purchase') || cls.includes('btn-purchase') || txt.startsWith('buy') || txt.includes('payout')) {
+        out.push({label: "id='" + b.id + "' text='" + txt.replace(/\\n/g, ' ') + "'", enabled: !b.disabled});
+    }
+}
+return out;
+"""
 
 
 def execute_trade_click(driver):
-    """Clicks the Buy purchase button."""
+    """Clicks the Buy purchase button in one JS call."""
     try:
-        buttons = list_purchase_buttons(driver)
-    except Exception as exc:
-        return False, f"Buy-button lookup failed: {str(exc)[:100]}"
-    if not buttons:
-        return False, "No Buy purchase buttons found on the page"
-
-    if BUTTON_KEYWORD:
-        kw = BUTTON_KEYWORD.lower()
-        buttons = [b for b in buttons if kw in b[1].lower()]
-        if not buttons:
-            return False, f"No purchase button matches keyword '{BUTTON_KEYWORD}'"
-
-    enabled = [b for b in buttons if b[2]]
-    if not enabled:
-        return False, "Buy button found but disabled: " + " | ".join(b[1] for b in buttons)
-
-    el, label, _ = enabled[0]
-    try:
-        # Selenium's native click scrolls into view itself; avoid a separate
-        # browser round-trip immediately before the click.
-        el.click()
-        return True, label
-    except Exception as e1:
-        try:
-            driver.execute_script("arguments[0].click();", el)
-            return True, f"{label} (JS fallback)"
-        except Exception as e2:
-            return False, f"Click failed on {label}: {str(e1)[:60]} / {str(e2)[:60]}"
+        r = driver.execute_script(CLICK_BUY_JS, BUTTON_KEYWORD)
+    except Exception as e:
+        return False, f"Click failed: {str(e)[:100]}"
+    if r and r.get("ok"):
+        return True, r.get("label", "")
+    return False, (r or {}).get("why", "unknown click error")
 
 
 # Show detected purchase buttons on startup
 print("[i] Purchase buttons detected right now:")
 with driver_lock:
-    for _el, _label, _enabled in list_purchase_buttons(driver):
-        print(f"    - {_label} | {'enabled' if _enabled else 'DISABLED'}")
+    try:
+        for b in driver.execute_script(LIST_BUY_JS):
+            print(f"    - {b['label']} | {'enabled' if b['enabled'] else 'DISABLED'}")
+    except Exception as e:
+        print(f"    (couldn't list buttons: {e})")
 
 # Start background performance log tick & contract sniffer
 start_performance_log_listener(driver)
 
 # --- MONITORING LOOP ---
-print("\n[ LIVE SPOT & 10-DIGIT PERCENTAGE TRACKER WITH LOSS/PROFIT DETECTION & LOSS HALT ]")
-print(f"Condition 1: Digits 0 and 1 must ALL be STRICTLY BELOW 10.5 % simultaneously")
+print("\n[ LIVE SPOT & 10-DIGIT PERCENTAGE TRACKER WITH LOSS HALT ]")
+print(f"Condition 1: Digits 8 and 9 must ALL be STRICTLY BELOW 11% simultaneously")
 print(f"")
-print(f"Condition 3: Difference between 1st least and 2nd least appearing digits must be >= {LEAST_PCT_DIFF_MIN}%")
-print(f"Condition 4: Most appearing digit must be between {MOST_DIGIT_MIN} and {MOST_DIGIT_MAX}")
-print(f"Condition 6: CHOP must be between 10 and 30 (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
+print(f"Condition 3: Difference between 1st least and 2nd least appearing digits must be > {LEAST_PCT_DIFF_MIN}%")
+print(f"Condition 3b: Most appearing digit must be between {MOST_DIGIT_MIN} and {MOST_DIGIT_MAX}")
+print(f"Condition 4: CHOP must be between 10 TO 30 (chart read in background every {TV_CHECK_INTERVAL}s)")
 if USE_CCI:
-    print(f"Condition 7: CCI must be between {CCI_MIN} and {CCI_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
+    print(f"Condition 5: CCI must be between {CCI_MIN} and {CCI_MAX}")
 if USE_ADX:
-    print(f"")
+    print(f"Condition 6: ADX must be between {ADX_MIN} and {ADX_MAX}")
 if USE_MACD:
     print(f"")
-print(f"")
 if USE_ATR:
-    print(f"Condition 10: ATR must be between {ATR_MIN} and {ATR_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
-if CHECK_CONTRACT:
-    print(f"Condition 7: Contract must be {REQUIRED_CONTRACT_TYPE} {REQUIRED_BARRIER} (auto-set: {AUTO_SET_CONTRACT})")
+    print(f"Condition 7: ATR must be between {ATR_MIN} and {ATR_MAX}")
 if USE_CANDLE_COLOR:
     print(f"TESTS")
+if CHECK_CONTRACT:
+    print(f"Condition 8: Contract must be {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER} (auto-set: {AUTO_SET_CONTRACT})")
 print("=" * 120)
 
 last_trade_time = 0
@@ -827,11 +725,10 @@ last_processed_count = 0
 
 try:
     while True:
-        # Snapshot one complete tick before any Selenium calls can delay the loop.
+        # Keep the quote and digit from the same tick, before Selenium calls can delay processing.
         tick_snapshot = tick_state.copy()
         current_count = tick_snapshot["count"]
 
-        # PROCESS ONLY WHEN A NEW TICK ARRIVES
         if current_count > last_processed_count:
             tick_started = time.perf_counter()
             last_processed_count = current_count
@@ -842,6 +739,7 @@ try:
             last_digit = tick_snapshot["digit"]
             prev_digit = tick_snapshot["prev_digit"]
 
+            # Cached values from the background chart thread (no blocking here)
             current_chop = tv_state["chop"]
             current_cci = tv_state["cci"]
             current_adx = tv_state["adx"]
@@ -851,14 +749,12 @@ try:
             candle_age = time.time() - tv_state["candle_time"] if tv_state["candle_time"] else None
 
             if stats:
-                spot_str = f"Spot: {spot_price} (Last: {last_digit}, Prev tick last digit: {prev_digit})" if spot_price else "Spot: Waiting for ticks..."
+                spot_str = f"Spot: {spot_price} (Last: {last_digit}, Prev tick last digit: {prev_digit})" if spot_price else "Spot: Waiting..."
 
-                # Sort digits by percentage ascending for least appearing digits
                 sorted_digits_asc = sorted(stats.keys(), key=lambda d: stats[d])
                 least_digit = sorted_digits_asc[0]
                 second_least_digit = sorted_digits_asc[1]
 
-                # Sort digits by percentage descending for most appearing digits
                 sorted_digits_desc = sorted(stats.keys(), key=lambda d: stats[d], reverse=True)
                 most_digit = sorted_digits_desc[0]
 
@@ -872,26 +768,20 @@ try:
                     digit_parts.append(f"[{d}]: {stats[d]:>4.1f}%{tag}")
                 digits_output = " | ".join(digit_parts)
 
-                # --- REQUIREMENT: Digits 0 and 1 must all be below ENTRY_THRESHOLD ---
-                required_digits = [0, 1]
+                required_digits = [8, 9]
                 all_below_threshold = all(stats[d] < ENTRY_THRESHOLD for d in required_digits)
-                entry_str = f"Digits 0, 1 < {ENTRY_THRESHOLD}%: Active" if all_below_threshold else f"Digits 0, 1 < {ENTRY_THRESHOLD}%: Inactive (0: {stats[0]:.1f}%, 1: {stats[1]:.1f}%)"
+                entry_str = f"Digits 8, 9 < {ENTRY_THRESHOLD}%: Active" if all_below_threshold else f"Digits 8, 9 < {ENTRY_THRESHOLD}%: Inactive"
 
-                # Least Digits Diff Rule (Condition 3) - >= LEAST_PCT_DIFF_MIN
                 diff_least_val = stats[second_least_digit] - stats[least_digit]
-                rule_least_diff_met = diff_least_val >= LEAST_PCT_DIFF_MIN
-                diff_least_str = f"Least Diff (≥{LEAST_PCT_DIFF_MIN}%): {diff_least_val:.1f}%"
+                rule_least_diff_met = diff_least_val > LEAST_PCT_DIFF_MIN
+                diff_str = f"Least Diff (>{LEAST_PCT_DIFF_MIN}%): {diff_least_val:.1f}% ({'Active' if rule_least_diff_met else 'Inactive'})"
 
-                # Most Digit Range Rule (Condition 4) - only the single most appearing digit
                 most_range_ok = MOST_DIGIT_MIN <= most_digit <= MOST_DIGIT_MAX
-                rule_most_met = most_range_ok
-                diff_most_str = f"Most digit [{MOST_DIGIT_MIN}-{MOST_DIGIT_MAX}]: {most_digit} ({'OK' if most_range_ok else 'Out of range'})"
+                most_str = f"Most digit [{MOST_DIGIT_MIN}-{MOST_DIGIT_MAX}]: {most_digit} ({'Active' if most_range_ok else 'Inactive'})"
 
-                # CHOP Rule Check (Condition 6) - must be inside the range
                 chop_ok = (current_chop is not None) and (CHOP_MIN <= current_chop <= CHOP_MAX)
                 chop_str = f"CHOP: {current_chop} ({'Active' if chop_ok else 'Inactive'})"
 
-                # CCI Rule Check (Condition 7)
                 if USE_CCI:
                     cci_ok = (current_cci is not None) and (CCI_MIN <= current_cci <= CCI_MAX)
                     cci_str = f"CCI: {current_cci} ({'Active' if cci_ok else 'Inactive'})"
@@ -899,7 +789,6 @@ try:
                     cci_ok = True
                     cci_str = "CCI: off"
 
-                # ADX Rule Check (Condition 8) - must be inside ADX_MIN..ADX_MAX
                 if USE_ADX:
                     adx_ok = (current_adx is not None) and (ADX_MIN <= current_adx <= ADX_MAX)
                     adx_str = f"ADX: {current_adx} ({'Active' if adx_ok else 'Inactive'})"
@@ -907,7 +796,6 @@ try:
                     adx_ok = True
                     adx_str = "ADX: off"
 
-                # MACD Histogram Rule Check (Condition 9) - must be inside MACD_MIN..MACD_MAX
                 if USE_MACD:
                     macd_ok = (current_macd is not None) and (MACD_MIN <= current_macd <= MACD_MAX)
                     macd_str = f"MACD: {current_macd} ({'Active' if macd_ok else 'Inactive'})"
@@ -915,7 +803,6 @@ try:
                     macd_ok = True
                     macd_str = "MACD: off"
 
-                # ATR Rule Check - must be inside ATR_MIN..ATR_MAX
                 if USE_ATR:
                     atr_ok = (current_atr is not None) and (ATR_MIN <= current_atr <= ATR_MAX)
                     atr_str = f"ATR: {current_atr} ({'Active' if atr_ok else 'Inactive'})"
@@ -923,7 +810,6 @@ try:
                     atr_ok = True
                     atr_str = "ATR: off"
 
-                # Candle Color Rule Check (Condition 12)
                 if USE_CANDLE_COLOR:
                     candle_fresh = (candle_age is not None) and (candle_age <= CANDLE_MAX_AGE_SECONDS)
                     candle_ok = candle_fresh and (current_candle == CANDLE_REQUIRED_COLOR)
@@ -935,36 +821,30 @@ try:
 
                 indicators_ok = chop_ok and cci_ok and adx_ok and macd_ok and atr_ok and candle_ok
 
-                # Combined Strategy Trigger
-                strategy_triggered = rule_least_diff_met and rule_most_met and indicators_ok
-
-                # Spot last digit matches entry digits (0 or 1) and 0, 1 are all below threshold
+                strategy_triggered = rule_least_diff_met and most_range_ok and indicators_ok
                 spot_matches_entry = (last_digit is not None) and all_below_threshold and (last_digit in TARGET_ENTRY_DIGITS)
-
-                # Previous tick's last digit must be between PREV_DIGIT_MIN and PREV_DIGIT_MAX (5 to 9)
                 prev_ok = (prev_digit is not None) and (PREV_DIGIT_MIN <= prev_digit <= PREV_DIGIT_MAX)
 
                 current_time = time.time()
                 score_summary = f"[Wins: {contract_state['total_wins']} | Losses: {contract_state['total_losses']} | Net P/L: {contract_state['net_profit']:.2f}]"
 
-                # Check if the loss lockout is active
                 in_loss_lockout = current_time < contract_state["loss_cooldown_until"]
 
-                # Pre-arm: once the strategy conditions are met, make sure the contract is Over 3
+                # Pre-arm: once the strategy conditions are met, make sure the contract is Under 6
                 # BEFORE the entry digit shows up, so the Buy click isn't late.
                 if CHECK_CONTRACT and AUTO_SET_CONTRACT and strategy_triggered and not in_loss_lockout:
-                    already_set, _ = contract_is_over_3()
+                    already_set, _ = contract_is_set()
                     if not already_set:
-                        schedule_over_3_setup(driver)
+                        schedule_contract_setup(driver)
 
                 if in_loss_lockout:
                     halt_remaining = int(contract_state["loss_cooldown_until"] - current_time) + 1
                     signal_msg = f"⏳ LOSS HALT ACTIVE! Paused for {halt_remaining}s more | {score_summary}"
                 elif strategy_triggered and spot_matches_entry and prev_ok:
                     if (current_time - last_trade_time) > COOLDOWN_SECONDS:
-                        contract_ok, contract_msg = contract_is_over_3()
+                        contract_ok, contract_msg = contract_is_set()
                         if not contract_ok:
-                            signal_msg = f"⚠️ All conditions met but contract is not Over {REQUIRED_BARRIER}: {contract_msg} - skipped | {score_summary}"
+                            signal_msg = f"⚠️ All conditions met but contract is not {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}: {contract_msg} - skipped | {score_summary}"
                         else:
                             signal_msg = f"🔥 FULL EXECUTION TRIGGER! Spot last digit ({last_digit}) matched Entry | {contract_msg} | {score_summary}"
                             if AUTO_TRADE:
@@ -983,16 +863,16 @@ try:
                                 else:
                                     print(f"\n[!] {spot_str} | {signal_msg} -> Buy click failed; tick age {tick_age:.3f}s, processing {processing_elapsed:.3f}s (lock wait {lock_wait:.3f}s, lookup/click {click_elapsed:.3f}s): {detail}")
                             else:
-                                print(f"\n[DEMO MODE] {spot_str} | {signal_msg} -> Set AUTO_TRADE = True to click.")
+                                print(f"\n[DEMO MODE] {spot_str} | {signal_msg} -> Set AUTO_TRADE = True.")
                                 last_trade_time = current_time
                     else:
                         remaining = int(COOLDOWN_SECONDS - (current_time - last_trade_time)) + 1
                         signal_msg = f"🔥 FULL EXECUTION TRIGGER! (Cooldown active: {remaining}s remaining) | {score_summary}"
                 elif strategy_triggered and (last_digit in TARGET_ENTRY_DIGITS) and not all_below_threshold:
-                    signal_msg = f"Entry digit {last_digit} hit but skipped (Digits 0, 1 must all be < {ENTRY_THRESHOLD}%) | {score_summary}"
+                    signal_msg = f"Entry digit {last_digit} hit but skipped (Digits 8, 9 must all be < {ENTRY_THRESHOLD}%) | {score_summary}"
                 elif strategy_triggered and spot_matches_entry:
                     signal_msg = f"Entry digit {last_digit} hit but previous tick's last digit is {prev_digit} (needs {PREV_DIGIT_MIN}-{PREV_DIGIT_MAX}) - skipped | {score_summary}"
-                elif (rule_least_diff_met and rule_most_met) and not indicators_ok:
+                elif rule_least_diff_met and most_range_ok and not indicators_ok:
                     reasons = []
                     if not chop_ok:
                         if current_chop is None:
@@ -1026,18 +906,13 @@ try:
                             reasons.append(f"Candle is {current_candle}, needs {CANDLE_REQUIRED_COLOR}")
                     signal_msg = f"Waiting... {'; '.join(reasons)} | {score_summary}"
                 elif strategy_triggered:
-                    signal_msg = f"Strategy Ready (Least Diff: {diff_least_val:.1f}%, Most digit: {most_digit})... Waiting for Digits 0, 1 < {ENTRY_THRESHOLD}% & Spot Match | {score_summary}"
+                    signal_msg = f"Strategy Ready (Least2 Diff: {diff_least_val:.1f}%)... Waiting for Digits 8, 9 < {ENTRY_THRESHOLD}% & Spot Match | {score_summary}"
                 else:
-                    signal_msg = f"Waiting... (Least Met: {rule_least_diff_met} | Most Met: {rule_most_met} | CHOP OK: {chop_ok} | CCI OK: {cci_ok} | ADX OK: {adx_ok} | MACD OK: {macd_ok} | ATR OK: {atr_ok} | Candle OK: {candle_ok}) | {score_summary}"
+                    signal_msg = f"Waiting... (Least Diff >{LEAST_PCT_DIFF_MIN}%: {rule_least_diff_met}, Most digit OK: {most_range_ok}, CHOP OK: {chop_ok}, CCI OK: {cci_ok}, ADX OK: {adx_ok}, MACD OK: {macd_ok}, ATR OK: {atr_ok}, Candle OK: {candle_ok}) | {score_summary}"
 
-                # Print each new tick cleanly on its own line
-                print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {diff_least_str}  ||  {diff_most_str}  ||  {chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {atr_str}  ||  {candle_str}  ||  {signal_msg}")
+                print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {diff_str}  ||  {most_str}  ||  {chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {atr_str}  ||  {candle_str}  ||  {signal_msg}")
             else:
                 print(f"[!] {status}")
-
-            # Do chart-tab work only after this tick's entry decision and any
-            # Buy click. A due refresh must not delay the current signal.
-            refresh_indicators()
 
         time.sleep(LOOP_DELAY)
 
