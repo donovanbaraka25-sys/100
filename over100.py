@@ -32,7 +32,7 @@ CCI_MAX = 200.0                 # Adjust range as needed
 
 # --- ADX CONFIGURATION (read from the TradingView/chart tab) ---
 USE_ADX = True                  # Set to False to ignore ADX completely
-ADX_MIN = 0.0                  # ADX must be between ADX_MIN and ADX_MAX (inclusive)
+ADX_MIN = 18.0                  # ADX must be between ADX_MIN and ADX_MAX (inclusive)
 ADX_MAX = 60.0
 
 # --- MACD HISTOGRAM CONFIGURATION (read from the TradingView/chart tab) ---
