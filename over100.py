@@ -40,6 +40,11 @@ USE_MACD = True                 # Set to False to ignore MACD completely
 MACD_MIN = 0.0                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
 MACD_MAX = 0.7
 
+# --- ATR CONFIGURATION (read from the TradingView/chart tab) ---
+USE_ATR = True                  # Set to False to ignore ATR completely
+ATR_MIN = 0.8                   # ATR must be between ATR_MIN and ATR_MAX (inclusive)
+ATR_MAX = 1.2
+
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
 # Red candle = latest candle's Close is BELOW its Open. Green (or flat) candle = no trade.
 USE_CANDLE_COLOR = True
@@ -134,7 +139,7 @@ else:
 if tab_handles["tv"]:
     print("[✓] TradingView/chart tab found.")
 else:
-    print("[!] TradingView/chart tab NOT found. CHOP/CCI/ADX/MACD/candle color can't be read, so no trades will fire until it is open.")
+    print("[!] TradingView/chart tab NOT found. CHOP/CCI/ADX/MACD/ATR/candle color can't be read, so no trades will fire until it is open.")
 
 
 # --- CHART TAB INDICATOR CHECK (CHOP + CCI + ADX + MACD) ---
@@ -143,6 +148,7 @@ tv_state = {
     "cci": None,
     "adx": None,
     "macd": None,
+    "atr": None,
     "candle": None,          # "red", "green" or "flat" (latest candle: Close vs Open)
     "candle_open": None,
     "candle_close": None,
@@ -209,7 +215,8 @@ return {
     chop: readIndicator('chop', 0, 100, 1),
     cci: readIndicator('cci', -1000, 1000, 1),
     adx: readIndicator('adx', 0, 100, 2),
-    macd: readIndicator('macd', -100000, 100000, 3)
+    macd: readIndicator('macd', -100000, 100000, 3),
+    atr: readIndicator('atr', 0, 100000, 1)
 };
 """
 
@@ -222,6 +229,8 @@ def needed_keys():
         keys.append("adx")
     if USE_MACD:
         keys.append("macd")
+    if USE_ATR:
+        keys.append("atr")
     if USE_CANDLE_COLOR:
         keys.append("candle")
     return keys
@@ -234,7 +243,7 @@ def scan_frames_for_indicators(driver, found, depth=0):
     except Exception:
         res = None
     if res:
-        for k in ("chop", "cci", "adx", "macd", "candle"):
+        for k in ("chop", "cci", "adx", "macd", "atr", "candle"):
             if found.get(k) is None and res.get(k) is not None:
                 found[k] = res[k]
 
@@ -267,7 +276,7 @@ def check_tradingview_tab(driver):
     if not tab_handles["tv"] or not tab_handles["dtrader"]:
         return None
 
-    found = {"chop": None, "cci": None, "adx": None, "macd": None, "candle": None}
+    found = {"chop": None, "cci": None, "adx": None, "macd": None, "atr": None, "candle": None}
     with driver_lock:
         try:
             driver.switch_to.window(tab_handles["tv"])
@@ -325,6 +334,13 @@ def refresh_indicators():
                 parts.append(f"MACD: {tv_state['macd']} ('{found['macd']['t']}')")
             else:
                 print("\n[!] MACD not found on chart tab (add the MACD indicator to the chart via Indicators)")
+
+        if USE_ATR:
+            if found.get("atr") is not None:
+                tv_state["atr"] = float(found["atr"]["v"])
+                parts.append(f"ATR: {tv_state['atr']} ('{found['atr']['t']}')")
+            else:
+                print("\n[!] ATR not found on chart tab (add the ATR indicator to the chart via Indicators)")
 
         if USE_CANDLE_COLOR:
             if found.get("candle") is not None:
@@ -798,6 +814,8 @@ if USE_ADX:
 if USE_MACD:
     print(f"")
 print(f"")
+if USE_ATR:
+    print(f"Condition 10: ATR must be between {ATR_MIN} and {ATR_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
 if CHECK_CONTRACT:
     print(f"Condition 7: Contract must be {REQUIRED_CONTRACT_TYPE} {REQUIRED_BARRIER} (auto-set: {AUTO_SET_CONTRACT})")
 if USE_CANDLE_COLOR:
@@ -828,6 +846,7 @@ try:
             current_cci = tv_state["cci"]
             current_adx = tv_state["adx"]
             current_macd = tv_state["macd"]
+            current_atr = tv_state["atr"]
             current_candle = tv_state["candle"]
             candle_age = time.time() - tv_state["candle_time"] if tv_state["candle_time"] else None
 
@@ -896,6 +915,14 @@ try:
                     macd_ok = True
                     macd_str = "MACD: off"
 
+                # ATR Rule Check - must be inside ATR_MIN..ATR_MAX
+                if USE_ATR:
+                    atr_ok = (current_atr is not None) and (ATR_MIN <= current_atr <= ATR_MAX)
+                    atr_str = f"ATR: {current_atr} ({'Active' if atr_ok else 'Inactive'})"
+                else:
+                    atr_ok = True
+                    atr_str = "ATR: off"
+
                 # Candle Color Rule Check (Condition 12)
                 if USE_CANDLE_COLOR:
                     candle_fresh = (candle_age is not None) and (candle_age <= CANDLE_MAX_AGE_SECONDS)
@@ -906,7 +933,7 @@ try:
                     candle_ok = True
                     candle_str = "Candle: off"
 
-                indicators_ok = chop_ok and cci_ok and adx_ok and macd_ok and candle_ok
+                indicators_ok = chop_ok and cci_ok and adx_ok and macd_ok and atr_ok and candle_ok
 
                 # Combined Strategy Trigger
                 strategy_triggered = rule_least_diff_met and rule_most_met and indicators_ok
@@ -987,6 +1014,11 @@ try:
                             reasons.append("No MACD value read yet")
                         else:
                             reasons.append(f"MACD out of range ({current_macd} not in {MACD_MIN} to {MACD_MAX})")
+                    if not atr_ok:
+                        if current_atr is None:
+                            reasons.append("No ATR value read yet")
+                        else:
+                            reasons.append(f"ATR out of range ({current_atr} not in {ATR_MIN} to {ATR_MAX})")
                     if not candle_ok:
                         if not candle_fresh:
                             reasons.append("No fresh candle color read yet")
@@ -996,10 +1028,10 @@ try:
                 elif strategy_triggered:
                     signal_msg = f"Strategy Ready (Least Diff: {diff_least_val:.1f}%, Most digit: {most_digit})... Waiting for Digits 0, 1 < {ENTRY_THRESHOLD}% & Spot Match | {score_summary}"
                 else:
-                    signal_msg = f"Waiting... (Least Met: {rule_least_diff_met} | Most Met: {rule_most_met} | CHOP OK: {chop_ok} | CCI OK: {cci_ok} | ADX OK: {adx_ok} | MACD OK: {macd_ok} | Candle OK: {candle_ok}) | {score_summary}"
+                    signal_msg = f"Waiting... (Least Met: {rule_least_diff_met} | Most Met: {rule_most_met} | CHOP OK: {chop_ok} | CCI OK: {cci_ok} | ADX OK: {adx_ok} | MACD OK: {macd_ok} | ATR OK: {atr_ok} | Candle OK: {candle_ok}) | {score_summary}"
 
                 # Print each new tick cleanly on its own line
-                print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {diff_least_str}  ||  {diff_most_str}  ||  {chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {candle_str}  ||  {signal_msg}")
+                print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {diff_least_str}  ||  {diff_most_str}  ||  {chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {atr_str}  ||  {candle_str}  ||  {signal_msg}")
             else:
                 print(f"[!] {status}")
 
