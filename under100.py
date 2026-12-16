@@ -51,9 +51,7 @@ USE_CANDLE_COLOR = True
 CANDLE_REQUIRED_COLOR = "red"      # only trade when the latest candle is this color ("red" or "green")
 CANDLE_MAX_AGE_SECONDS = 30.0      # if the chart reading is older than this, the color counts as unknown (no trade)
 
-# The chart is now read by a background thread on its own driver, so this can be short
-# without ever blocking the trade loop.
-TV_CHECK_INTERVAL = 15.0
+TV_CHECK_INTERVAL = 15.0        # Seconds between chart tab checks (CHOP + CCI + ADX + MACD + ATR + candle read together)
 TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]
 
 AUTO_TRADE = True
@@ -74,7 +72,7 @@ REQUIRED_BARRIER = "6"
 SETUP_RETRY_SECONDS = 12.0
 DEBUG_CLICKS = True
 
-# --- CONNECT TO CHROME (main driver: DTrader tab, ticks, clicks) ---
+# Connect to active Chrome instance with performance logging enabled (required to sniff live WS ticks)
 chrome_options = Options()
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
 chrome_options.set_capability("goog:loggingPrefs", {"performance": "ALL"})
@@ -86,24 +84,15 @@ except Exception as e:
     print(f"[✗] Connection error: {e}")
     exit()
 
-# Second, independent connection used ONLY for reading the chart tab in the background.
-driver_tv = None
-try:
-    tv_options = Options()
-    tv_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
-    driver_tv = webdriver.Chrome(options=tv_options)
-    print("[✓] Second driver connected for chart reading.")
-except Exception as e:
-    print(f"[!] Couldn't open the second driver for the chart: {e}")
-
 
 # --- TAB MANAGEMENT ---
+# Only one thread may drive the browser at a time, because tab switching affects every call.
 driver_lock = threading.RLock()
 tab_handles = {"dtrader": None, "tv": None}
 
 
 def find_tabs(driver):
-    """Finds the DTrader tab and chart tab via Chrome's debug endpoint (no tab switching)."""
+    """Finds the DTrader tab and chart tab via Chrome's debug endpoint (no tab switching, so nothing can hang)."""
     try:
         with urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=3) as r:
             targets = json.loads(r.read().decode())
@@ -147,13 +136,13 @@ else:
     print("[✗] Couldn't find the DTrader tab. Open it in the debug Chrome window first.")
     exit()
 
-if tab_handles["tv"] and driver_tv is not None:
+if tab_handles["tv"]:
     print("[✓] TradingView/chart tab found.")
 else:
-    print("[!] Chart tab or second driver NOT available. CHOP/CCI/ADX/MACD/ATR/candle color can't be read, so no trades will fire.")
+    print("[!] TradingView/chart tab NOT found. CHOP/CCI/ADX/MACD/ATR/candle color can't be read, so no trades will fire until it is open.")
 
 
-# --- CHART TAB INDICATOR READING (CHOP + CCI + ADX + MACD) ---
+# --- CHART TAB INDICATOR CHECK (CHOP + CCI + ADX + MACD + ATR + CANDLE) ---
 tv_state = {
     "chop": None,
     "cci": None,
@@ -164,6 +153,7 @@ tv_state = {
     "candle_open": None,
     "candle_close": None,
     "candle_time": 0.0,      # when the candle color was last read
+    "last_check": 0.0,
 }
 
 TV_INDICATORS_JS = """
@@ -271,47 +261,89 @@ def scan_frames_for_indicators(drv, found, depth=0):
             return
 
 
-def tv_worker():
-    """Background thread: keeps tv_state fresh using its own driver, parked on the chart tab.
-    The main trade loop never waits on this; it just reads the cached values."""
-    try:
-        driver_tv.switch_to.window(tab_handles["tv"])
-    except Exception as e:
-        print(f"[!] Chart driver couldn't attach to the chart tab: {e}")
-        return
+def check_tradingview_tab(driver):
+    """Switches to the chart tab, reads the indicators + candle, then switches back to DTrader."""
+    if not tab_handles["tv"] or not tab_handles["dtrader"]:
+        return None
 
-    last_print = {}
-    while True:
-        found = {"chop": None, "cci": None, "adx": None, "macd": None, "atr": None, "candle": None}
+    found = {"chop": None, "cci": None, "adx": None, "macd": None, "atr": None, "candle": None}
+    with driver_lock:
         try:
-            driver_tv.switch_to.default_content()
-            scan_frames_for_indicators(driver_tv, found)
+            driver.switch_to.window(tab_handles["tv"])
+            driver.switch_to.default_content()
+            time.sleep(0.3)  # give the legend a moment to render
+            scan_frames_for_indicators(driver, found)
         except Exception as e:
-            print(f"\n[!] Chart read failed: {str(e)[:100]}")
-
-        for k in ("chop", "cci", "adx", "macd", "atr"):
-            if found.get(k) is not None:
-                tv_state[k] = float(found[k]["v"])
-                last_print[k] = found[k]["t"]
-
-        if found.get("candle") is not None:
-            tv_state["candle"] = found["candle"]["color"]
-            tv_state["candle_open"] = found["candle"]["o"]
-            tv_state["candle_close"] = found["candle"]["c"]
-            tv_state["candle_time"] = time.time()
-
-        for k in needed_keys():
-            if found.get(k) is None:
-                if k == "candle":
-                    print("\n[!] CANDLE not found on chart tab (the O/H/L/C values must be visible in the chart legend)")
-                else:
-                    print(f"\n[!] {k.upper()} not found on chart tab (is the indicator on the chart?)")
-
-        time.sleep(TV_CHECK_INTERVAL)
+            print(f"\n[!] Chart tab check failed: {str(e)[:100]}")
+        finally:
+            try:
+                driver.switch_to.default_content()
+            except Exception:
+                pass
+            try:
+                driver.switch_to.window(tab_handles["dtrader"])
+                driver.switch_to.default_content()
+            except Exception:
+                pass
+    return found
 
 
-if tab_handles["tv"] and driver_tv is not None:
-    threading.Thread(target=tv_worker, daemon=True).start()
+def refresh_indicators():
+    """Refreshes CHOP, CCI, ADX, MACD, ATR and candle color from the chart tab every TV_CHECK_INTERVAL seconds."""
+    now = time.time()
+    if now - tv_state["last_check"] > TV_CHECK_INTERVAL:
+        tv_state["last_check"] = now
+        found = check_tradingview_tab(driver)
+        if found is None:
+            return
+
+        parts = []
+        if found.get("chop") is not None:
+            tv_state["chop"] = float(found["chop"]["v"])
+            parts.append(f"CHOP: {tv_state['chop']} ('{found['chop']['t']}')")
+        else:
+            print("\n[!] CHOP not found on chart tab (is the CHOP indicator on the chart?)")
+
+        if USE_CCI:
+            if found.get("cci") is not None:
+                tv_state["cci"] = float(found["cci"]["v"])
+                parts.append(f"CCI: {tv_state['cci']} ('{found['cci']['t']}')")
+            else:
+                print("\n[!] CCI not found on chart tab (add the CCI indicator to the chart via Indicators)")
+
+        if USE_ADX:
+            if found.get("adx") is not None:
+                tv_state["adx"] = float(found["adx"]["v"])
+                parts.append(f"ADX: {tv_state['adx']} ('{found['adx']['t']}')")
+            else:
+                print("\n[!] ADX not found on chart tab (add the ADX indicator to the chart via Indicators)")
+
+        if USE_MACD:
+            if found.get("macd") is not None:
+                tv_state["macd"] = float(found["macd"]["v"])
+                parts.append(f"MACD: {tv_state['macd']} ('{found['macd']['t']}')")
+            else:
+                print("\n[!] MACD not found on chart tab (add the MACD indicator to the chart via Indicators)")
+
+        if USE_ATR:
+            if found.get("atr") is not None:
+                tv_state["atr"] = float(found["atr"]["v"])
+                parts.append(f"ATR: {tv_state['atr']} ('{found['atr']['t']}')")
+            else:
+                print("\n[!] ATR not found on chart tab (add the ATR indicator to the chart via Indicators)")
+
+        if USE_CANDLE_COLOR:
+            if found.get("candle") is not None:
+                tv_state["candle"] = found["candle"]["color"]
+                tv_state["candle_open"] = found["candle"]["o"]
+                tv_state["candle_close"] = found["candle"]["c"]
+                tv_state["candle_time"] = time.time()
+                parts.append(f"CANDLE: {tv_state['candle']} (O {tv_state['candle_open']} -> C {tv_state['candle_close']})")
+            else:
+                print("\n[!] CANDLE not found on chart tab (the O/H/L/C values must be visible in the chart legend)")
+
+        if parts:
+            print("\n[TV] Updated from chart tab -> " + " | ".join(parts))
 
 
 # --- LIVE TICK FEED & CONTRACT SNIFFER ---
@@ -705,7 +737,7 @@ print(f"Condition 1: Digits 8 and 9 must ALL be STRICTLY BELOW 11% simultaneousl
 print(f"")
 print(f"Condition 3: Difference between 1st least and 2nd least appearing digits must be > {LEAST_PCT_DIFF_MIN}%")
 print(f"Condition 3b: Most appearing digit must be between {MOST_DIGIT_MIN} and {MOST_DIGIT_MAX}")
-print(f"Condition 4: CHOP must be between 10 TO 30 (chart read in background every {TV_CHECK_INTERVAL}s)")
+print(f"Condition 4: CHOP must be between {CHOP_MIN} and {CHOP_MAX} (chart tab read every {TV_CHECK_INTERVAL}s)")
 if USE_CCI:
     print(f"Condition 5: CCI must be between {CCI_MIN} and {CCI_MAX}")
 if USE_ADX:
@@ -739,7 +771,7 @@ try:
             last_digit = tick_snapshot["digit"]
             prev_digit = tick_snapshot["prev_digit"]
 
-            # Cached values from the background chart thread (no blocking here)
+            # Latest values read from the chart tab
             current_chop = tv_state["chop"]
             current_cci = tv_state["cci"]
             current_adx = tv_state["adx"]
@@ -913,6 +945,10 @@ try:
                 print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {diff_str}  ||  {most_str}  ||  {chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {atr_str}  ||  {candle_str}  ||  {signal_msg}")
             else:
                 print(f"[!] {status}")
+
+            # Do chart-tab work only after this tick's entry decision and any
+            # Buy click. A due refresh must not delay the current signal.
+            refresh_indicators()
 
         time.sleep(LOOP_DELAY)
 
