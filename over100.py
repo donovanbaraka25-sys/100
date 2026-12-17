@@ -42,8 +42,8 @@ MACD_MAX = 0.7
 
 # --- ATR CONFIGURATION (read from the TradingView/chart tab) ---
 USE_ATR = True                  # Set to False to ignore ATR completely
-ATR_MIN = 0.8                   # ATR must be between ATR_MIN and ATR_MAX (inclusive)
-ATR_MAX = 1.2
+ATR_MIN = 490.0                   # ATR must be between ATR_MIN and ATR_MAX (inclusive)
+ATR_MAX = 600.2
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
 # Red candle = latest candle's Close is BELOW its Open. Green (or flat) candle = no trade.
