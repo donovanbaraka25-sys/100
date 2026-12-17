@@ -37,13 +37,13 @@ ADX_MAX = 60.0
 
 # --- MACD HISTOGRAM CONFIGURATION ---
 USE_MACD = True
-MACD_MIN = -7.7
+MACD_MIN = -70.7
 MACD_MAX = -0.03
 
 # --- ATR CONFIGURATION ---
 USE_ATR = True
-ATR_MIN = 0.8
-ATR_MAX = 1.2
+ATR_MIN = 490.0
+ATR_MAX = 600.2
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
 # Red candle = latest candle's Close is BELOW its Open. Green (or flat) candle = no trade.
