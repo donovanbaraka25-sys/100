@@ -27,7 +27,7 @@ CHOP_MAX = 65.0
 
 # --- CCI CONFIGURATION (read from the TradingView/chart tab) ---
 USE_CCI = True                  # Set to False to ignore CCI completely
-CCI_MIN = 80.0                  # CCI must be between CCI_MIN and CCI_MAX (inclusive)
+CCI_MIN = 40.0                  # CCI must be between CCI_MIN and CCI_MAX (inclusive)
 CCI_MAX = 200.0                 # Adjust range as needed
 
 # --- ADX CONFIGURATION (read from the TradingView/chart tab) ---
