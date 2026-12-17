@@ -38,7 +38,7 @@ ADX_MAX = 60.0
 # --- MACD HISTOGRAM CONFIGURATION (read from the TradingView/chart tab) ---
 USE_MACD = True                 # Set to False to ignore MACD completely
 MACD_MIN = 0.0                  # MACD histogram must be between MACD_MIN and MACD_MAX (inclusive)
-MACD_MAX = 0.7
+MACD_MAX = 70.7
 
 # --- ATR CONFIGURATION (read from the TradingView/chart tab) ---
 USE_ATR = True                  # Set to False to ignore ATR completely
