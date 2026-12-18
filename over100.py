@@ -56,7 +56,7 @@ TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]   # URL fragments that identif
 
 AUTO_TRADE = True               # Set to True to enable automatic button clicking
 COOLDOWN_SECONDS = 10            # Pause between trade triggers
-LOSS_HALT_SECONDS = 120          # Lockout duration after a losing trade
+LOSS_HALT_SECONDS = 10          # Lockout duration after a losing trade
 
 # Leave empty ("") to automatically click the main green Buy button,
 # or set a word from the button text, e.g., "buy".
