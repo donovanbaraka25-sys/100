@@ -42,7 +42,7 @@ MACD_MAX = 50.03
 
 # --- ATR CONFIGURATION ---
 USE_ATR = True
-ATR_MIN = 490.0
+ATR_MIN = 480.0
 ATR_MAX = 600.2
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
@@ -56,7 +56,7 @@ TV_TAB_KEYWORDS = ["tradingview", "charts.deriv"]
 
 AUTO_TRADE = True
 COOLDOWN_SECONDS = 10
-LOSS_HALT_SECONDS = 120
+LOSS_HALT_SECONDS = 10
 
 # Leave empty ("") to automatically click the main green Buy button,
 # or set a word from the button text, e.g., "buy".
