@@ -25,6 +25,12 @@ MOST_DIGIT_MAX = 9              # MOST_DIGIT_MIN and MOST_DIGIT_MAX
 CHOP_MIN = 48.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
 CHOP_MAX = 65.0
 
+# --- CHOP TREND RULE: only trade when CHOP is rising or flat (not falling) ---
+# Compares the newest CHOP reading with the previous one (one chart check apart, see TV_CHECK_INTERVAL).
+# Flat = change within +/- CHOP_FLAT_TOLERANCE. Falling = dropped by MORE than the tolerance -> no trade.
+USE_CHOP_TREND = True           # Set to False to ignore the CHOP trend completely
+CHOP_FLAT_TOLERANCE = 0.3       # Points of CHOP movement still counted as "flat" (0.0 = must be strictly rising or exactly equal)
+
 # --- CCI CONFIGURATION (read from the TradingView/chart tab) ---
 USE_CCI = True                  # Set to False to ignore CCI completely
 CCI_MIN = 40.0                  # CCI must be between CCI_MIN and CCI_MAX (inclusive)
@@ -145,6 +151,8 @@ else:
 # --- CHART TAB INDICATOR CHECK (CHOP + CCI + ADX + MACD) ---
 tv_state = {
     "chop": None,
+    "chop_prev": None,       # previous CHOP reading (for the trend rule)
+    "chop_change": None,     # newest CHOP minus previous CHOP (None until two readings exist)
     "cci": None,
     "adx": None,
     "macd": None,
@@ -309,8 +317,13 @@ def refresh_indicators():
 
         parts = []
         if found.get("chop") is not None:
-            tv_state["chop"] = float(found["chop"]["v"])
-            parts.append(f"CHOP: {tv_state['chop']} ('{found['chop']['t']}')")
+            new_chop = float(found["chop"]["v"])
+            if tv_state["chop"] is not None:
+                tv_state["chop_prev"] = tv_state["chop"]
+                tv_state["chop_change"] = round(new_chop - tv_state["chop"], 2)
+            tv_state["chop"] = new_chop
+            trend_txt = "" if tv_state["chop_change"] is None else f", change {tv_state['chop_change']:+.2f}"
+            parts.append(f"CHOP: {tv_state['chop']}{trend_txt} ('{found['chop']['t']}')")
         else:
             print("\n[!] CHOP not found on chart tab (is the CHOP indicator on the chart?)")
 
@@ -806,7 +819,9 @@ print(f"Condition 1: Digits 0 and 1 must ALL be STRICTLY BELOW 10.5 % simultaneo
 print(f"")
 print(f"Condition 3: Difference between 1st least and 2nd least appearing digits must be >= {LEAST_PCT_DIFF_MIN}%")
 print(f"Condition 4: Most appearing digit must be between {MOST_DIGIT_MIN} and {MOST_DIGIT_MAX}")
-print(f"Condition 6: CHOP must be between 10 and 30 (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
+print(f"Condition 6: CHOP must be between {CHOP_MIN} and {CHOP_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
+if USE_CHOP_TREND:
+    print(f"Condition 6b: CHOP must be rising or flat (not falling by more than {CHOP_FLAT_TOLERANCE})")
 if USE_CCI:
     print(f"Condition 7: CCI must be between {CCI_MIN} and {CCI_MAX} (chart tab checked every {int(TV_CHECK_INTERVAL)}s)")
 if USE_ADX:
@@ -843,6 +858,7 @@ try:
             prev_digit = tick_snapshot["prev_digit"]
 
             current_chop = tv_state["chop"]
+            current_chop_change = tv_state["chop_change"]
             current_cci = tv_state["cci"]
             current_adx = tv_state["adx"]
             current_macd = tv_state["macd"]
@@ -891,6 +907,21 @@ try:
                 chop_ok = (current_chop is not None) and (CHOP_MIN <= current_chop <= CHOP_MAX)
                 chop_str = f"CHOP: {current_chop} ({'Active' if chop_ok else 'Inactive'})"
 
+                # CHOP Trend Rule Check (Condition 6b) - CHOP must be rising or flat, not falling
+                if USE_CHOP_TREND:
+                    chop_trend_ok = (current_chop_change is not None) and (current_chop_change >= -CHOP_FLAT_TOLERANCE)
+                    if current_chop_change is None:
+                        trend_label = "unknown"
+                    elif current_chop_change > CHOP_FLAT_TOLERANCE:
+                        trend_label = "rising"
+                    elif current_chop_change >= -CHOP_FLAT_TOLERANCE:
+                        trend_label = "flat"
+                    else:
+                        trend_label = "falling"
+                    chop_str += f" Trend: {trend_label} {'' if current_chop_change is None else f'{current_chop_change:+.2f} '}({'Active' if chop_trend_ok else 'Inactive'})"
+                else:
+                    chop_trend_ok = True
+
                 # CCI Rule Check (Condition 7)
                 if USE_CCI:
                     cci_ok = (current_cci is not None) and (CCI_MIN <= current_cci <= CCI_MAX)
@@ -933,7 +964,7 @@ try:
                     candle_ok = True
                     candle_str = "Candle: off"
 
-                indicators_ok = chop_ok and cci_ok and adx_ok and macd_ok and atr_ok and candle_ok
+                indicators_ok = chop_ok and chop_trend_ok and cci_ok and adx_ok and macd_ok and atr_ok and candle_ok
 
                 # Combined Strategy Trigger
                 strategy_triggered = rule_least_diff_met and rule_most_met and indicators_ok
@@ -999,6 +1030,11 @@ try:
                             reasons.append("No CHOP value read yet")
                         else:
                             reasons.append(f"CHOP out of range ({current_chop} not in {CHOP_MIN} to {CHOP_MAX})")
+                    if not chop_trend_ok:
+                        if current_chop_change is None:
+                            reasons.append("CHOP trend unknown (needs two readings)")
+                        else:
+                            reasons.append(f"CHOP falling ({current_chop_change:+.2f}, needs rising or flat)")
                     if not cci_ok:
                         if current_cci is None:
                             reasons.append("No CCI value read yet")
@@ -1028,7 +1064,7 @@ try:
                 elif strategy_triggered:
                     signal_msg = f"Strategy Ready (Least Diff: {diff_least_val:.1f}%, Most digit: {most_digit})... Waiting for Digits 0, 1 < {ENTRY_THRESHOLD}% & Spot Match | {score_summary}"
                 else:
-                    signal_msg = f"Waiting... (Least Met: {rule_least_diff_met} | Most Met: {rule_most_met} | CHOP OK: {chop_ok} | CCI OK: {cci_ok} | ADX OK: {adx_ok} | MACD OK: {macd_ok} | ATR OK: {atr_ok} | Candle OK: {candle_ok}) | {score_summary}"
+                    signal_msg = f"Waiting... (Least Met: {rule_least_diff_met} | Most Met: {rule_most_met} | CHOP OK: {chop_ok} | CHOP Trend OK: {chop_trend_ok} | CCI OK: {cci_ok} | ADX OK: {adx_ok} | MACD OK: {macd_ok} | ATR OK: {atr_ok} | Candle OK: {candle_ok}) | {score_summary}"
 
                 # Print each new tick cleanly on its own line
                 print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {diff_least_str}  ||  {diff_most_str}  ||  {chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {atr_str}  ||  {candle_str}  ||  {signal_msg}")
