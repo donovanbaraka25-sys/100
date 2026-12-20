@@ -18,7 +18,7 @@ PREV_DIGIT_MAX = 9              # PREV_DIGIT_MIN and PREV_DIGIT_MAX (5 to 9)
 LEAST_PCT_DIFF_MIN = 0.0        # Minimum percentage difference between 1st least and 2nd least appearing digits
 
 # --- MOST DIGIT CONFIGURATION (only the single most appearing digit is checked) ---
-MOST_DIGIT_MIN = 4              # The most appearing digit must be between
+MOST_DIGIT_MIN = 2              # The most appearing digit must be between
 MOST_DIGIT_MAX = 9              # MOST_DIGIT_MIN and MOST_DIGIT_MAX
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
