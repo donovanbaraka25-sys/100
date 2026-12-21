@@ -41,6 +41,12 @@ USE_ADX = True
 ADX_MIN = 18.0
 ADX_MAX = 60.0
 
+# --- ADX TREND RULE: only trade when ADX is rising or flat (not falling) ---
+# Compares the newest ADX reading with the previous one (one chart check apart, see TV_CHECK_INTERVAL).
+# Flat = change within +/- ADX_FLAT_TOLERANCE. Falling = dropped by MORE than the tolerance -> no trade.
+USE_ADX_TREND = True            # Set to False to ignore the ADX trend completely (only used when USE_ADX is True)
+ADX_FLAT_TOLERANCE = 0.3        # Points of ADX movement still counted as "flat" (0.0 = must be strictly rising or exactly equal)
+
 # --- MACD HISTOGRAM CONFIGURATION ---
 USE_MACD = True
 MACD_MIN = -300.7
@@ -155,6 +161,8 @@ tv_state = {
     "chop_change": None,     # newest CHOP minus previous CHOP (None until two readings exist)
     "cci": None,
     "adx": None,
+    "adx_prev": None,        # previous ADX reading (for the trend rule)
+    "adx_change": None,      # newest ADX minus previous ADX (None until two readings exist)
     "macd": None,
     "atr": None,
     "candle": None,          # "red", "green" or "flat" (latest candle: Close vs Open)
@@ -326,8 +334,13 @@ def refresh_indicators():
 
         if USE_ADX:
             if found.get("adx") is not None:
-                tv_state["adx"] = float(found["adx"]["v"])
-                parts.append(f"ADX: {tv_state['adx']} ('{found['adx']['t']}')")
+                new_adx = float(found["adx"]["v"])
+                if tv_state["adx"] is not None:
+                    tv_state["adx_prev"] = tv_state["adx"]
+                    tv_state["adx_change"] = round(new_adx - tv_state["adx"], 2)
+                tv_state["adx"] = new_adx
+                adx_trend_txt = "" if tv_state["adx_change"] is None else f", change {tv_state['adx_change']:+.2f}"
+                parts.append(f"ADX: {tv_state['adx']}{adx_trend_txt} ('{found['adx']['t']}')")
             else:
                 print("\n[!] ADX not found on chart tab (add the ADX indicator to the chart via Indicators)")
 
@@ -757,6 +770,8 @@ if USE_CCI:
     print(f"Condition 5: CCI must be between {CCI_MIN} and {CCI_MAX}")
 if USE_ADX:
     print(f"Condition 6: ADX must be between {ADX_MIN} and {ADX_MAX}")
+    if USE_ADX_TREND:
+        print(f"Condition 6b: ADX must be rising or flat (not falling by more than {ADX_FLAT_TOLERANCE})")
 if USE_MACD:
     print(f"")
 if USE_ATR:
@@ -791,6 +806,7 @@ try:
             current_chop_change = tv_state["chop_change"]
             current_cci = tv_state["cci"]
             current_adx = tv_state["adx"]
+            current_adx_change = tv_state["adx_change"]
             current_macd = tv_state["macd"]
             current_atr = tv_state["atr"]
             current_candle = tv_state["candle"]
@@ -859,6 +875,21 @@ try:
                     adx_ok = True
                     adx_str = "ADX: off"
 
+                # ADX Trend Rule Check - ADX must be rising or flat, not falling
+                if USE_ADX and USE_ADX_TREND:
+                    adx_trend_ok = (current_adx_change is not None) and (current_adx_change >= -ADX_FLAT_TOLERANCE)
+                    if current_adx_change is None:
+                        adx_trend_label = "unknown"
+                    elif current_adx_change > ADX_FLAT_TOLERANCE:
+                        adx_trend_label = "rising"
+                    elif current_adx_change >= -ADX_FLAT_TOLERANCE:
+                        adx_trend_label = "flat"
+                    else:
+                        adx_trend_label = "falling"
+                    adx_str += f" Trend: {adx_trend_label} {'' if current_adx_change is None else f'{current_adx_change:+.2f} '}({'Active' if adx_trend_ok else 'Inactive'})"
+                else:
+                    adx_trend_ok = True
+
                 if USE_MACD:
                     macd_ok = (current_macd is not None) and (MACD_MIN <= current_macd <= MACD_MAX)
                     macd_str = f"MACD: {current_macd} ({'Active' if macd_ok else 'Inactive'})"
@@ -882,7 +913,7 @@ try:
                     candle_ok = True
                     candle_str = "Candle: off"
 
-                indicators_ok = chop_ok and chop_trend_ok and cci_ok and adx_ok and macd_ok and atr_ok and candle_ok
+                indicators_ok = chop_ok and chop_trend_ok and cci_ok and adx_ok and adx_trend_ok and macd_ok and atr_ok and candle_ok
 
                 strategy_triggered = rule_least_diff_met and most_range_ok and indicators_ok
                 spot_matches_entry = (last_digit is not None) and all_below_threshold and (last_digit in TARGET_ENTRY_DIGITS)
@@ -957,6 +988,11 @@ try:
                             reasons.append("No ADX value read yet")
                         else:
                             reasons.append(f"ADX out of range ({current_adx} not in {ADX_MIN} to {ADX_MAX})")
+                    if not adx_trend_ok:
+                        if current_adx_change is None:
+                            reasons.append("ADX trend unknown (needs two readings)")
+                        else:
+                            reasons.append(f"ADX falling ({current_adx_change:+.2f}, needs rising or flat)")
                     if not macd_ok:
                         if current_macd is None:
                             reasons.append("No MACD value read yet")
@@ -976,7 +1012,7 @@ try:
                 elif strategy_triggered:
                     signal_msg = f"Strategy Ready (Least2 Diff: {diff_least_val:.1f}%)... Waiting for Digits 8, 9 < {ENTRY_THRESHOLD}% & Spot Match | {score_summary}"
                 else:
-                    signal_msg = f"Waiting... (Least Diff >{LEAST_PCT_DIFF_MIN}%: {rule_least_diff_met}, Most digit OK: {most_range_ok}, CHOP OK: {chop_ok}, CHOP Trend OK: {chop_trend_ok}, CCI OK: {cci_ok}, ADX OK: {adx_ok}, MACD OK: {macd_ok}, ATR OK: {atr_ok}, Candle OK: {candle_ok}) | {score_summary}"
+                    signal_msg = f"Waiting... (Least Diff >{LEAST_PCT_DIFF_MIN}%: {rule_least_diff_met}, Most digit OK: {most_range_ok}, CHOP OK: {chop_ok}, CHOP Trend OK: {chop_trend_ok}, CCI OK: {cci_ok}, ADX OK: {adx_ok}, ADX Trend OK: {adx_trend_ok}, MACD OK: {macd_ok}, ATR OK: {atr_ok}, Candle OK: {candle_ok}) | {score_summary}"
 
                 print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {diff_str}  ||  {most_str}  ||  {chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {atr_str}  ||  {candle_str}  ||  {signal_msg}")
             else:
