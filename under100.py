@@ -19,7 +19,7 @@ LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd lea
 
 # --- MOST DIGIT CONFIGURATION (only the single most appearing digit is checked) ---
 MOST_DIGIT_MIN = 0              # The most appearing digit must be between
-MOST_DIGIT_MAX = 6              # MOST_DIGIT_MIN and MOST_DIGIT_MAX (inclusive)
+MOST_DIGIT_MAX = 5              # MOST_DIGIT_MIN and MOST_DIGIT_MAX (inclusive)
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
 CHOP_MIN = 48.0
