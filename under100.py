@@ -54,7 +54,7 @@ MACD_MAX = 50.03
 
 # --- ATR CONFIGURATION ---
 USE_ATR = True
-ATR_MIN = 3.9
+ATR_MIN = 0.0
 ATR_MAX = 600.2
 
 # --- CANDLE COLOR FILTER (read from the chart tab's O/H/L/C legend) ---
