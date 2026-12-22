@@ -38,6 +38,14 @@ CHOP_MAX = 55.0
 USE_CHOP_TREND = True           # Set to False to ignore the CHOP trend completely
 CHOP_FLAT_TOLERANCE = 0.3       # Points of CHOP movement still counted as "flat" (0.0 = must be strictly rising or exactly equal)
 
+# --- HOURLY CHOP FILTER (read from a SECOND chart tab set to the 1h timeframe) ---
+USE_HOURLY_CHOP = True
+HOURLY_CHOP_MIN = 40.0          # 1h CHOP must be between these (inclusive)
+HOURLY_CHOP_MAX = 55.0
+HOURLY_INTERVAL_LABELS = ["1h", "1H", "60"]   # how the 1h timeframe shows in the chart title
+HOURLY_CHECK_INTERVAL = 60.0    # seconds between hourly chart reads
+HOURLY_MAX_AGE_SECONDS = 150.0  # an older reading counts as unknown (no trade)
+
 # --- CCI CONFIGURATION ---
 USE_CCI = True
 CCI_MIN = -160.0
@@ -107,7 +115,8 @@ except Exception as e:
 # --- TAB MANAGEMENT ---
 # Only one thread may drive the browser at a time, because tab switching affects every call.
 driver_lock = threading.RLock()
-tab_handles = {"dtrader": None, "tv": None}
+tab_handles = {"dtrader": None, "tv": None, "tv_hour": None}
+chart_tabs = []          # every open chart tab; sorted into 1m and 1h by classify_chart_tabs()
 
 
 def find_tabs(driver):
@@ -120,6 +129,7 @@ def find_tabs(driver):
         return False
 
     handles = driver.window_handles
+    chart_tabs.clear()
 
     def handle_for(target_id):
         for h in handles:
@@ -136,8 +146,8 @@ def find_tabs(driver):
             continue
         if "dtrader" in url and not tab_handles["dtrader"]:
             tab_handles["dtrader"] = h
-        elif any(k in url for k in TV_TAB_KEYWORDS) and not tab_handles["tv"]:
-            tab_handles["tv"] = h
+        elif any(k in url for k in TV_TAB_KEYWORDS):
+            chart_tabs.append(h)
 
     if tab_handles["dtrader"]:
         driver.switch_to.window(tab_handles["dtrader"])
@@ -154,11 +164,6 @@ if found_dtrader:
 else:
     print("[✗] Couldn't find the DTrader tab. Open it in the debug Chrome window first.")
     exit()
-
-if tab_handles["tv"]:
-    print("[✓] TradingView/chart tab found.")
-else:
-    print("[!] TradingView/chart tab NOT found. CHOP/CCI/ADX/MACD/ATR/candle color can't be read, so no trades will fire until it is open.")
 
 
 # --- CHART TAB INDICATOR CHECK (CHOP + CCI + ADX + MACD + ATR + CANDLE) ---
@@ -177,6 +182,9 @@ tv_state = {
     "candle_close": None,
     "candle_time": 0.0,      # when the candle color was last read
     "last_check": 0.0,
+    "chop_1h": None,         # hourly CHOP from the 1h chart tab
+    "chop_1h_time": 0.0,     # when it was last read
+    "last_hour_check": 0.0,
 }
 
 TV_INDICATORS_JS = """
@@ -309,6 +317,109 @@ def check_tradingview_tab(driver):
             except Exception:
                 pass
     return found
+
+
+# Reads the timeframe from the chart title, e.g. "Volatility 25 Index · 1h ·" -> "1h" (1 minute shows as "1").
+CHART_INTERVAL_JS = """
+const t = (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ');
+const m = t.match(/Index\\s*[\\u00b7\\u2022\\u2219\\u22c5]?\\s*(\\d+[smhHDWM]?)(?![\\d.,A-Za-z])/);
+return m ? m[1] : null;
+"""
+
+
+def search_frames(drv, script, pick, depth=0):
+    """Runs a script in the current document and its iframes; returns the first value pick() accepts."""
+    try:
+        value = pick(drv.execute_script(script))
+    except Exception:
+        value = None
+    if value is not None or depth >= 3:
+        return value
+    try:
+        frames = drv.find_elements(By.TAG_NAME, "iframe")
+    except Exception:
+        return None
+    for frame in frames:
+        try:
+            drv.switch_to.frame(frame)
+        except Exception:
+            continue
+        try:
+            value = search_frames(drv, script, pick, depth + 1)
+        finally:
+            try:
+                drv.switch_to.parent_frame()
+            except Exception:
+                pass
+        if value is not None:
+            return value
+    return None
+
+
+def classify_chart_tabs(drv):
+    """Works out which open chart tab is the 1h one and which is the short-timeframe one."""
+    tab_handles["tv"] = tab_handles["tv_hour"] = None
+    unread = []
+    with driver_lock:
+        try:
+            for h in chart_tabs:
+                try:
+                    drv.switch_to.window(h)
+                    time.sleep(0.3)
+                    interval = search_frames(drv, CHART_INTERVAL_JS, lambda r: r)
+                except Exception:
+                    continue
+                if interval is None:
+                    unread.append(h)
+                elif interval in HOURLY_INTERVAL_LABELS:
+                    tab_handles["tv_hour"] = tab_handles["tv_hour"] or h
+                else:
+                    tab_handles["tv"] = tab_handles["tv"] or h
+        finally:
+            drv.switch_to.window(tab_handles["dtrader"])
+    # If only one chart tab is unaccounted for, it is the short-timeframe one
+    if not tab_handles["tv"] and len(unread) == 1:
+        tab_handles["tv"] = unread[0]
+
+
+def refresh_hourly_chop():
+    """Reads CHOP from the 1h chart tab every HOURLY_CHECK_INTERVAL seconds."""
+    if not USE_HOURLY_CHOP or not tab_handles["tv_hour"]:
+        return
+    now = time.time()
+    if now - tv_state["last_hour_check"] <= HOURLY_CHECK_INTERVAL:
+        return
+    tv_state["last_hour_check"] = now
+    interval, reading = None, None
+    with driver_lock:
+        try:
+            driver.switch_to.window(tab_handles["tv_hour"])
+            time.sleep(0.3)
+            interval = search_frames(driver, CHART_INTERVAL_JS, lambda r: r)
+            reading = search_frames(driver, TV_INDICATORS_JS, lambda r: r.get("chop") if r else None)
+        except Exception as e:
+            print(f"\n[!] Hourly chart check failed: {str(e)[:100]}")
+        finally:
+            try:
+                driver.switch_to.window(tab_handles["dtrader"])
+                driver.switch_to.default_content()
+            except Exception:
+                pass
+    if interval in HOURLY_INTERVAL_LABELS and reading is not None:
+        tv_state["chop_1h"] = float(reading["v"])
+        tv_state["chop_1h_time"] = time.time()
+        print(f"\n[TV 1h] CHOP: {tv_state['chop_1h']} ('{reading['t']}')")
+    else:
+        tv_state["chop_1h"] = None
+        print(f"\n[!] Hourly CHOP not read (timeframe seen: {interval}; the tab must be on 1h with CHOP added)")
+
+
+classify_chart_tabs(driver)
+print("[✓] Short-timeframe chart tab found." if tab_handles["tv"] else
+      "[!] Short-timeframe chart tab NOT found, so no trades will fire.")
+if USE_HOURLY_CHOP:
+    print("[✓] 1h chart tab found." if tab_handles["tv_hour"] else
+          "[!] 1h chart tab NOT found. Open a second chart on 1h with CHOP, then restart. No trades until then.")
 
 
 def refresh_indicators():
@@ -775,6 +886,8 @@ print(f"Condition 3b: Most appearing digit must be between {MOST_DIGIT_MIN} and 
 print(f"Condition 4: CHOP must be between {CHOP_MIN} and {CHOP_MAX} (chart tab read every {TV_CHECK_INTERVAL}s)")
 if USE_CHOP_TREND:
     print(f"Condition 4b: CHOP must be rising or flat (not falling by more than {CHOP_FLAT_TOLERANCE})")
+if USE_HOURLY_CHOP:
+    print(f"Condition 4c: 1h CHOP must be between {HOURLY_CHOP_MIN} and {HOURLY_CHOP_MAX} (checked every {int(HOURLY_CHECK_INTERVAL)}s)")
 if USE_CCI:
     print(f"Condition 5: CCI must be between {CCI_MIN} and {CCI_MAX}")
 if USE_ADX:
@@ -941,7 +1054,16 @@ try:
                     sum_ok = True
                     sum_str = f"Sum {sum_name}: {digit_sum:.1f}% (filter off)"
 
-                indicators_ok = sum_ok and chop_ok and chop_trend_ok and cci_ok and adx_ok and adx_trend_ok and macd_ok and atr_ok and candle_ok
+                # Hourly CHOP Rule - needs a recent reading inside the range
+                if USE_HOURLY_CHOP:
+                    hour_chop = tv_state["chop_1h"]
+                    hour_fresh = hour_chop is not None and time.time() - tv_state["chop_1h_time"] <= HOURLY_MAX_AGE_SECONDS
+                    hour_chop_ok = hour_fresh and HOURLY_CHOP_MIN <= hour_chop <= HOURLY_CHOP_MAX
+                    hour_chop_str = f"1h CHOP: {hour_chop if hour_fresh else 'unknown'} ({'Active' if hour_chop_ok else 'Inactive'})"
+                else:
+                    hour_fresh, hour_chop_ok, hour_chop_str = True, True, "1h CHOP: off"
+
+                indicators_ok = hour_chop_ok and sum_ok and chop_ok and chop_trend_ok and cci_ok and adx_ok and adx_trend_ok and macd_ok and atr_ok and candle_ok
 
                 strategy_triggered = rule_least_diff_met and most_range_ok and indicators_ok
                 spot_matches_entry = (last_digit is not None) and all_below_threshold and (last_digit in TARGET_ENTRY_DIGITS)
@@ -1001,6 +1123,11 @@ try:
                             reasons.append("Digit sum change unknown (needs two ticks in a row)")
                         else:
                             reasons.append(f"Digit sum moved {sum_change:+.1f} (needs less than {SUM_MAX_CHANGE})")
+                    if not hour_chop_ok:
+                        if not hour_fresh:
+                            reasons.append("No fresh 1h CHOP value")
+                        else:
+                            reasons.append(f"1h CHOP out of range ({hour_chop} not in {HOURLY_CHOP_MIN} to {HOURLY_CHOP_MAX})")
                     if not chop_ok:
                         if current_chop is None:
                             reasons.append("No CHOP value read yet")
@@ -1045,15 +1172,16 @@ try:
                 elif strategy_triggered:
                     signal_msg = f"Strategy Ready (Least2 Diff: {diff_least_val:.1f}%)... Waiting for Digits 8, 9 < {ENTRY_THRESHOLD}% & Spot Match | {score_summary}"
                 else:
-                    signal_msg = f"Waiting... (Least Diff >{LEAST_PCT_DIFF_MIN}%: {rule_least_diff_met}, Most digit OK: {most_range_ok}, Sum OK: {sum_ok}, CHOP OK: {chop_ok}, CHOP Trend OK: {chop_trend_ok}, CCI OK: {cci_ok}, ADX OK: {adx_ok}, ADX Trend OK: {adx_trend_ok}, MACD OK: {macd_ok}, ATR OK: {atr_ok}, Candle OK: {candle_ok}) | {score_summary}"
+                    signal_msg = f"Waiting... (Least Diff >{LEAST_PCT_DIFF_MIN}%: {rule_least_diff_met}, Most digit OK: {most_range_ok}, Sum OK: {sum_ok}, 1h CHOP OK: {hour_chop_ok}, CHOP OK: {chop_ok}, CHOP Trend OK: {chop_trend_ok}, CCI OK: {cci_ok}, ADX OK: {adx_ok}, ADX Trend OK: {adx_trend_ok}, MACD OK: {macd_ok}, ATR OK: {atr_ok}, Candle OK: {candle_ok}) | {score_summary}"
 
-                print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {sum_str}  ||  {diff_str}  ||  {most_str}  ||  {chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {atr_str}  ||  {candle_str}  ||  {signal_msg}")
+                print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {sum_str}  ||  {diff_str}  ||  {most_str}  ||  {chop_str}  ||  {hour_chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {atr_str}  ||  {candle_str}  ||  {signal_msg}")
             else:
                 print(f"[!] {status}")
 
             # Do chart-tab work only after this tick's entry decision and any
             # Buy click. A due refresh must not delay the current signal.
             refresh_indicators()
+            refresh_hourly_chop()
 
         time.sleep(LOOP_DELAY)
 
