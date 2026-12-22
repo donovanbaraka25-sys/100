@@ -17,6 +17,13 @@ PREV_DIGIT_MAX = 9              # PREV_DIGIT_MIN and PREV_DIGIT_MAX (5 to 9)
 # --- LEAST DIGIT SPREAD/DIFFERENCE FILTER ---
 LEAST_PCT_DIFF_MIN = 0.0        # Minimum percentage difference between 1st least and 2nd least appearing digits
 
+# --- DIGIT SUM STABILITY FILTER ---
+# Adds the percentages of SUM_DIGITS on every tick. Trades only when that total moved by
+# LESS than SUM_MAX_CHANGE (up or down) since the previous tick.
+USE_SUM_FILTER = True
+SUM_DIGITS = [0, 1, 2, 3]       # the digits that lose on Over 3
+SUM_MAX_CHANGE = 0.1            # percentage points
+
 # --- MOST DIGIT CONFIGURATION (only the single most appearing digit is checked) ---
 MOST_DIGIT_MIN = 4              # The most appearing digit must be between
 MOST_DIGIT_MAX = 9              # MOST_DIGIT_MIN and MOST_DIGIT_MAX
@@ -828,7 +835,9 @@ start_performance_log_listener(driver)
 
 # --- MONITORING LOOP ---
 print("\n[ LIVE SPOT & 10-DIGIT PERCENTAGE TRACKER WITH LOSS/PROFIT DETECTION & LOSS HALT ]")
-print(f"Condition 1: Digits 0 and 1 must ALL be STRICTLY BELOW 10.5 % simultaneously")
+print(f"Condition 1: Digits 0 and 1 must ALL be STRICTLY BELOW {ENTRY_THRESHOLD} % simultaneously")
+if USE_SUM_FILTER:
+    print(f"Condition 2: Sum of digits {SUM_DIGITS} must change by less than {SUM_MAX_CHANGE} from the previous tick")
 print(f"")
 print(f"Condition 3: Difference between 1st least and 2nd least appearing digits must be >= {LEAST_PCT_DIFF_MIN}%")
 print(f"Condition 4: Most appearing digit must be between {MOST_DIGIT_MIN} and {MOST_DIGIT_MAX}")
@@ -854,6 +863,8 @@ print("=" * 120)
 
 last_trade_time = 0
 last_processed_count = 0
+prev_sum = None          # digit sum on the previous tick
+prev_sum_count = None    # tick number that sum belongs to
 
 try:
     while True:
@@ -995,7 +1006,24 @@ try:
                     candle_ok = True
                     candle_str = "Candle: off"
 
-                indicators_ok = chop_ok and chop_trend_ok and cci_ok and adx_ok and adx_trend_ok and macd_ok and atr_ok and candle_ok
+                # Digit Sum Rule - total of SUM_DIGITS must be nearly unchanged since the previous tick
+                digit_sum = round(sum(stats[d] for d in SUM_DIGITS), 2)
+                # Only compare with the tick immediately before; a skipped tick counts as unknown
+                if prev_sum is not None and prev_sum_count == current_count - 1:
+                    sum_change = round(digit_sum - prev_sum, 2)
+                else:
+                    sum_change = None
+                prev_sum, prev_sum_count = digit_sum, current_count
+                sum_name = "+".join(str(d) for d in SUM_DIGITS)
+                if USE_SUM_FILTER:
+                    sum_ok = (sum_change is not None) and (abs(sum_change) < SUM_MAX_CHANGE)
+                    change_txt = "unknown" if sum_change is None else f"{sum_change:+.1f}"
+                    sum_str = f"Sum {sum_name}: {digit_sum:.1f}% change {change_txt} ({'Active' if sum_ok else 'Inactive'})"
+                else:
+                    sum_ok = True
+                    sum_str = f"Sum {sum_name}: {digit_sum:.1f}% (filter off)"
+
+                indicators_ok = sum_ok and chop_ok and chop_trend_ok and cci_ok and adx_ok and adx_trend_ok and macd_ok and atr_ok and candle_ok
 
                 # Combined Strategy Trigger
                 strategy_triggered = rule_least_diff_met and rule_most_met and indicators_ok
@@ -1056,6 +1084,11 @@ try:
                     signal_msg = f"Entry digit {last_digit} hit but previous tick's last digit is {prev_digit} (needs {PREV_DIGIT_MIN}-{PREV_DIGIT_MAX}) - skipped | {score_summary}"
                 elif (rule_least_diff_met and rule_most_met) and not indicators_ok:
                     reasons = []
+                    if not sum_ok:
+                        if sum_change is None:
+                            reasons.append("Digit sum change unknown (needs two ticks in a row)")
+                        else:
+                            reasons.append(f"Digit sum moved {sum_change:+.1f} (needs less than {SUM_MAX_CHANGE})")
                     if not chop_ok:
                         if current_chop is None:
                             reasons.append("No CHOP value read yet")
@@ -1100,10 +1133,10 @@ try:
                 elif strategy_triggered:
                     signal_msg = f"Strategy Ready (Least Diff: {diff_least_val:.1f}%, Most digit: {most_digit})... Waiting for Digits 0, 1 < {ENTRY_THRESHOLD}% & Spot Match | {score_summary}"
                 else:
-                    signal_msg = f"Waiting... (Least Met: {rule_least_diff_met} | Most Met: {rule_most_met} | CHOP OK: {chop_ok} | CHOP Trend OK: {chop_trend_ok} | CCI OK: {cci_ok} | ADX OK: {adx_ok} | ADX Trend OK: {adx_trend_ok} | MACD OK: {macd_ok} | ATR OK: {atr_ok} | Candle OK: {candle_ok}) | {score_summary}"
+                    signal_msg = f"Waiting... (Least Met: {rule_least_diff_met} | Most Met: {rule_most_met} | Sum OK: {sum_ok} | CHOP OK: {chop_ok} | CHOP Trend OK: {chop_trend_ok} | CCI OK: {cci_ok} | ADX OK: {adx_ok} | ADX Trend OK: {adx_trend_ok} | MACD OK: {macd_ok} | ATR OK: {atr_ok} | Candle OK: {candle_ok}) | {score_summary}"
 
                 # Print each new tick cleanly on its own line
-                print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {diff_least_str}  ||  {diff_most_str}  ||  {chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {atr_str}  ||  {candle_str}  ||  {signal_msg}")
+                print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {sum_str}  ||  {diff_least_str}  ||  {diff_most_str}  ||  {chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {atr_str}  ||  {candle_str}  ||  {signal_msg}")
             else:
                 print(f"[!] {status}")
 
