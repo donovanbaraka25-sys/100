@@ -54,7 +54,7 @@ CCI_MAX = -40.0
 
 # --- ADX CONFIGURATION ---
 USE_ADX = True
-ADX_MIN = 18.0
+ADX_MIN = 15.0
 ADX_MAX = 60.0
 
 # --- ADX TREND RULE: only trade when ADX is rising or flat (not falling) ---
