@@ -22,7 +22,7 @@ LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd lea
 # previous tick is below SUM_MAX_CHANGE and not lower than SUM_MIN_CHANGE (falls are allowed).
 USE_SUM_FILTER = True
 SUM_DIGITS = [6, 7, 8, 9]       # the digits that lose on Under 6
-SUM_MAX_CHANGE = 0.1            # change must be BELOW this (so +0.1 or more is blocked)
+SUM_MAX_CHANGE = 0.10            # change must be BELOW this (so +0.1 or more is blocked)
 SUM_MIN_CHANGE = -20.0          # and not below this (falls down to -20 are allowed)
 
 # --- MOST DIGIT CONFIGURATION (only the single most appearing digit is checked) ---
