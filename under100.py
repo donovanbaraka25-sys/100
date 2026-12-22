@@ -18,11 +18,12 @@ PREV_DIGIT_MAX = 4              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
 LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd least appearing digits
 
 # --- DIGIT SUM STABILITY FILTER ---
-# Adds the percentages of SUM_DIGITS on every tick. Trades only when that total moved by
-# LESS than SUM_MAX_CHANGE (up or down) since the previous tick.
+# Adds the percentages of SUM_DIGITS on every tick. Trades only when the change since the
+# previous tick is below SUM_MAX_CHANGE and not lower than SUM_MIN_CHANGE (falls are allowed).
 USE_SUM_FILTER = True
 SUM_DIGITS = [6, 7, 8, 9]       # the digits that lose on Under 6
-SUM_MAX_CHANGE = 0.1            # percentage points
+SUM_MAX_CHANGE = 0.1            # change must be BELOW this (so +0.1 or more is blocked)
+SUM_MIN_CHANGE = -20.0          # and not below this (falls down to -20 are allowed)
 
 # --- MOST DIGIT CONFIGURATION (only the single most appearing digit is checked) ---
 MOST_DIGIT_MIN = 0              # The most appearing digit must be between
@@ -879,7 +880,7 @@ start_performance_log_listener(driver)
 print("\n[ LIVE SPOT & 10-DIGIT PERCENTAGE TRACKER WITH LOSS HALT ]")
 print(f"Condition 1: Digits 8 and 9 must ALL be STRICTLY BELOW {ENTRY_THRESHOLD}% simultaneously")
 if USE_SUM_FILTER:
-    print(f"Condition 2: Sum of digits {SUM_DIGITS} must change by less than {SUM_MAX_CHANGE} from the previous tick")
+    print(f"Condition 2: Sum of digits {SUM_DIGITS} change from the previous tick must be below {SUM_MAX_CHANGE} and at least {SUM_MIN_CHANGE}")
 print(f"")
 print(f"Condition 3: Difference between 1st least and 2nd least appearing digits must be > {LEAST_PCT_DIFF_MIN}%")
 print(f"Condition 3b: Most appearing digit must be between {MOST_DIGIT_MIN} and {MOST_DIGIT_MAX}")
@@ -1047,7 +1048,7 @@ try:
                 prev_sum, prev_sum_count = digit_sum, current_count
                 sum_name = "+".join(str(d) for d in SUM_DIGITS)
                 if USE_SUM_FILTER:
-                    sum_ok = (sum_change is not None) and (abs(sum_change) < SUM_MAX_CHANGE)
+                    sum_ok = (sum_change is not None) and (SUM_MIN_CHANGE <= sum_change < SUM_MAX_CHANGE)
                     change_txt = "unknown" if sum_change is None else f"{sum_change:+.1f}"
                     sum_str = f"Sum {sum_name}: {digit_sum:.1f}% change {change_txt} ({'Active' if sum_ok else 'Inactive'})"
                 else:
@@ -1122,7 +1123,7 @@ try:
                         if sum_change is None:
                             reasons.append("Digit sum change unknown (needs two ticks in a row)")
                         else:
-                            reasons.append(f"Digit sum moved {sum_change:+.1f} (needs less than {SUM_MAX_CHANGE})")
+                            reasons.append(f"Digit sum moved {sum_change:+.1f} (needs {SUM_MIN_CHANGE} to below {SUM_MAX_CHANGE})")
                     if not hour_chop_ok:
                         if not hour_fresh:
                             reasons.append("No fresh 1h CHOP value")
