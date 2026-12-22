@@ -20,7 +20,7 @@ LEAST_PCT_DIFF_MIN = 0.0        # Minimum percentage difference between 1st leas
 # --- DIGIT SUM STABILITY FILTER ---
 # Adds the percentages of SUM_DIGITS on every tick. Trades only when the change since the
 # previous tick is below SUM_MAX_CHANGE and not lower than SUM_MIN_CHANGE (falls are allowed).
-USE_SUM_FILTER = True
+USE_SUM_FILTER = False
 SUM_DIGITS = [0, 1, 2, 3]       # the digits that lose on Over 3
 SUM_MAX_CHANGE = 0.10            # change must be BELOW this (so +0.1 or more is blocked)
 SUM_MIN_CHANGE = -20.0          # and not below this (falls down to -20 are allowed)
