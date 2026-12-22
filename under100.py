@@ -18,9 +18,11 @@ PREV_DIGIT_MAX = 4              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
 LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd least appearing digits
 
 # --- DIGIT SUM STABILITY FILTER ---
-# Adds the percentages of SUM_DIGITS on every tick. Trades only when the change since the
-# previous tick is below SUM_MAX_CHANGE and not lower than SUM_MIN_CHANGE (falls are allowed).
-USE_SUM_FILTER = False
+# Adds the percentages of SUM_DIGITS and compares with the total SUM_LOOKBACK ticks earlier.
+# Change = total now - total then. Positive = losing digits gaining share, negative = losing share.
+# Trades only when the change is below SUM_MAX_CHANGE and not lower than SUM_MIN_CHANGE.
+SUM_LOOKBACK = 10                # how many ticks back to compare with
+USE_SUM_FILTER = True
 SUM_DIGITS = [6, 7, 8, 9]       # the digits that lose on Under 6
 SUM_MAX_CHANGE = 0.10            # change must be BELOW this (so +0.1 or more is blocked)
 SUM_MIN_CHANGE = -20.0          # and not below this (falls down to -20 are allowed)
@@ -880,7 +882,7 @@ start_performance_log_listener(driver)
 print("\n[ LIVE SPOT & 10-DIGIT PERCENTAGE TRACKER WITH LOSS HALT ]")
 print(f"Condition 1: Digits 8 and 9 must ALL be STRICTLY BELOW {ENTRY_THRESHOLD}% simultaneously")
 if USE_SUM_FILTER:
-    print(f"Condition 2: Sum of digits {SUM_DIGITS} change from the previous tick must be below {SUM_MAX_CHANGE} and at least {SUM_MIN_CHANGE}")
+    print(f"Condition 2: Sum of digits {SUM_DIGITS} change over {SUM_LOOKBACK} ticks must be below {SUM_MAX_CHANGE} and at least {SUM_MIN_CHANGE}")
 print(f"")
 print(f"Condition 3: Difference between 1st least and 2nd least appearing digits must be > {LEAST_PCT_DIFF_MIN}%")
 print(f"Condition 3b: Most appearing digit must be between {MOST_DIGIT_MIN} and {MOST_DIGIT_MAX}")
@@ -907,8 +909,7 @@ print("=" * 120)
 
 last_trade_time = 0
 last_processed_count = 0
-prev_sum = None          # digit sum on the previous tick
-prev_sum_count = None    # tick number that sum belongs to
+sum_history = {}         # tick number -> digit sum, for the last SUM_LOOKBACK ticks
 
 try:
     while True:
@@ -1038,14 +1039,15 @@ try:
                     candle_ok = True
                     candle_str = "Candle: off"
 
-                # Digit Sum Rule - total of SUM_DIGITS must be nearly unchanged since the previous tick
+                # Digit Sum Rule - compare the total now with the total SUM_LOOKBACK ticks earlier
                 digit_sum = round(sum(stats[d] for d in SUM_DIGITS), 2)
-                # Only compare with the tick immediately before; a skipped tick counts as unknown
-                if prev_sum is not None and prev_sum_count == current_count - 1:
-                    sum_change = round(digit_sum - prev_sum, 2)
-                else:
-                    sum_change = None
-                prev_sum, prev_sum_count = digit_sum, current_count
+                sum_history[current_count] = digit_sum
+                target = current_count - SUM_LOOKBACK
+                # If that exact tick was skipped, allow one up to 2 ticks older
+                old_sum = next((sum_history[c] for c in (target, target - 1, target - 2) if c in sum_history), None)
+                sum_change = None if old_sum is None else round(digit_sum - old_sum, 2)
+                for c in [c for c in sum_history if c < target - 2]:
+                    del sum_history[c]
                 sum_name = "+".join(str(d) for d in SUM_DIGITS)
                 if USE_SUM_FILTER:
                     sum_ok = (sum_change is not None) and (SUM_MIN_CHANGE <= sum_change < SUM_MAX_CHANGE)
@@ -1121,7 +1123,7 @@ try:
                     reasons = []
                     if not sum_ok:
                         if sum_change is None:
-                            reasons.append("Digit sum change unknown (needs two ticks in a row)")
+                            reasons.append(f"Digit sum change unknown (needs {SUM_LOOKBACK} ticks of history)")
                         else:
                             reasons.append(f"Digit sum moved {sum_change:+.1f} (needs {SUM_MIN_CHANGE} to below {SUM_MAX_CHANGE})")
                     if not hour_chop_ok:
