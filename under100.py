@@ -8,8 +8,8 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.action_chains import ActionChains
 
 # --- STRATEGY CONFIGURATION ---
-ENTRY_THRESHOLD = 12.7          # Digits 8 and 9 must both be BELOW this percentage
-TARGET_ENTRY_DIGITS = [8, 9]       # Valid entry digits to trade when conditions are met
+ENTRY_THRESHOLD = 10.9          # Digits 8 and 9 must both be BELOW this percentage
+TARGET_ENTRY_DIGITS = [7, 8, 9]       # Valid entry digits to trade when conditions are met
 
 PREV_DIGIT_MIN = 0              # The previous tick's last digit must be between
 PREV_DIGIT_MAX = 4              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
