@@ -33,7 +33,7 @@ MOST_DIGIT_MAX = 9              # MOST_DIGIT_MIN and MOST_DIGIT_MAX
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
 CHOP_MIN = 48.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
-CHOP_MAX = 58.0
+CHOP_MAX = 55.0
 
 # --- CHOP TREND RULE: only trade when CHOP is rising or flat (not falling) ---
 # Compares the newest CHOP reading with the previous one (one chart check apart, see TV_CHECK_INTERVAL).
@@ -43,7 +43,7 @@ CHOP_FLAT_TOLERANCE = 0.3       # Points of CHOP movement still counted as "flat
 
 # --- HOURLY CHOP FILTER (read from a SECOND chart tab set to the 1h timeframe) ---
 USE_HOURLY_CHOP = True
-HOURLY_CHOP_MIN = 40.0          # 1h CHOP must be between these (inclusive)
+HOURLY_CHOP_MIN = 46.0          # 1h CHOP must be between these (inclusive)
 HOURLY_CHOP_MAX = 55.0
 HOURLY_INTERVAL_LABELS = ["1h", "1H", "60"]   # how the 1h timeframe shows in the chart title
 HOURLY_CHECK_INTERVAL = 60.0    # seconds between hourly chart reads
