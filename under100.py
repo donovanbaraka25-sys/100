@@ -43,7 +43,7 @@ CHOP_FLAT_TOLERANCE = 0.3       # Points of CHOP movement still counted as "flat
 
 # --- HOURLY CHOP FILTER (read from a SECOND chart tab set to the 1h timeframe) ---
 USE_HOURLY_CHOP = True
-HOURLY_CHOP_MIN = 40.0          # 1h CHOP must be between these (inclusive)
+HOURLY_CHOP_MIN = 46.0          # 1h CHOP must be between these (inclusive)
 HOURLY_CHOP_MAX = 55.0
 HOURLY_INTERVAL_LABELS = ["1h", "1H", "60"]   # how the 1h timeframe shows in the chart title
 HOURLY_CHECK_INTERVAL = 60.0    # seconds between hourly chart reads
