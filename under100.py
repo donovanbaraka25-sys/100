@@ -537,28 +537,38 @@ def contract_is_set():
 
 
 FIND_TEXT_JS = """
-const label = arguments[0];
-const scope = (arguments[1] || '').toLowerCase();
-const visible = e => e.getClientRects().length > 0;
-const ownText = e => Array.from(e.childNodes).filter(n => n.nodeType === 3)
-    .map(n => n.textContent).join('').trim();
-const all = Array.from(document.querySelectorAll('button, [role], label, input, div, span, p'));
-let cands = all.filter(e => visible(e) &&
-    (ownText(e) === label || ((e.innerText || '').trim() === label && e.children.length <= 1)));
-if (scope) {
-    cands = cands.filter(e => {
-        let n = e.parentElement;
-        for (let i = 0; i < 10 && n; i++, n = n.parentElement) {
-            const t = (n.innerText || '').toLowerCase();
-            if (t.length > 800) return false;
-            if (t.includes(scope)) return true;
-        }
-        return false;
-    });
+const label = (arguments[0] || '').trim();
+const scope = (arguments[1] || '').trim().toLowerCase();
+const visible = e => !!e && e.getClientRects().length > 0;
+const norm = e => (e.innerText || e.textContent || '').replace(/\\s+/g, ' ').trim();
+const clickableSelector = 'button, [role="button"], [role="tab"], [role="radio"], label';
+
+function inScope(el) {
+    if (!scope) return true;
+    let node = el;
+    for (let i = 0; i < 12 && node; i++, node = node.parentElement) {
+        const text = norm(node).toLowerCase();
+        if (text.length > 800) return false;
+        if (text.includes(scope)) return true;
+    }
+    return false;
 }
-if (!cands.length) return null;
-const el = cands[0];
-return el.closest('button, [role="button"], [role="tab"], [role="radio"], label') || el;
+
+// Prefer actual controls with an exact visible label; this avoids clicking a
+// chart/statistic that happens to contain the same digit or word.
+let controls = Array.from(document.querySelectorAll(clickableSelector))
+    .filter(el => visible(el) && norm(el) === label && inScope(el));
+if (controls.length) {
+    controls.sort((a, b) => norm(a).length - norm(b).length);
+    return controls[0];
+}
+
+// Fallback for custom React controls whose clickable wrapper has no semantic role.
+const leaves = Array.from(document.querySelectorAll('div, span, p'))
+    .filter(el => visible(el) && norm(el) === label && inScope(el));
+if (!leaves.length) return null;
+const el = leaves[0];
+return el.closest(clickableSelector) || el;
 """
 
 DUMP_JS = """
@@ -663,7 +673,7 @@ def ensure_contract(driver):
         with driver_lock:
             digit_clicked = click_by_text(driver, str(REQUIRED_BARRIER), "Last digit prediction")
         if not digit_clicked:
-            time.sleep(0.2)
+            time.sleep(0.5)
             continue
         if wait_for_contract(t1, timeout=1.0):
             return True, f"set to {CONTRACT_BUTTON_LABEL} {REQUIRED_BARRIER}"
