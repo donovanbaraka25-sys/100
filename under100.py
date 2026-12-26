@@ -14,6 +14,9 @@ TARGET_ENTRY_DIGITS = [7, 8, 9]       # Valid entry digits to trade when conditi
 PREV_DIGIT_MIN = 0              # The previous tick's last digit must be between
 PREV_DIGIT_MAX = 4              # PREV_DIGIT_MIN and PREV_DIGIT_MAX
 
+# --- LEAST DIGIT PERCENTAGE FILTER ---
+LEAST_PCT_MAX = 8.9             # The least appearing digit must be STRICTLY BELOW this percentage
+
 # --- LEAST DIGIT SPREAD/DIFFERENCE FILTER ---
 LEAST_PCT_DIFF_MIN = 0.0        # Min % difference between 1st least and 2nd least appearing digits
 
@@ -895,6 +898,7 @@ if USE_SUM_FILTER:
     print(f"Condition 2: Sum of digits {SUM_DIGITS} change over {SUM_LOOKBACK} ticks must be below {SUM_MAX_CHANGE} and at least {SUM_MIN_CHANGE}")
 print(f"")
 print(f"Condition 3: Difference between 1st least and 2nd least appearing digits must be > {LEAST_PCT_DIFF_MIN}%")
+print(f"Condition 3a: Least appearing digit must be below {LEAST_PCT_MAX}%")
 print(f"Condition 3b: Most appearing digit must be between {MOST_DIGIT_MIN} and {MOST_DIGIT_MAX}")
 print(f"Condition 4: CHOP must be between {CHOP_MIN} and {CHOP_MAX} (chart tab read every {TV_CHECK_INTERVAL}s)")
 if USE_CHOP_TREND:
@@ -975,6 +979,10 @@ try:
                 diff_least_val = stats[second_least_digit] - stats[least_digit]
                 rule_least_diff_met = diff_least_val > LEAST_PCT_DIFF_MIN
                 diff_str = f"Least Diff (>{LEAST_PCT_DIFF_MIN}%): {diff_least_val:.1f}% ({'Active' if rule_least_diff_met else 'Inactive'})"
+
+                # Least Digit Percentage Rule - must be below LEAST_PCT_MAX
+                least_pct_ok = stats[least_digit] < LEAST_PCT_MAX
+                diff_str += f" | Least digit {least_digit}: {stats[least_digit]:.1f}% < {LEAST_PCT_MAX}% ({'Active' if least_pct_ok else 'Inactive'})"
 
                 most_range_ok = MOST_DIGIT_MIN <= most_digit <= MOST_DIGIT_MAX
                 most_str = f"Most digit [{MOST_DIGIT_MIN}-{MOST_DIGIT_MAX}]: {most_digit} ({'Active' if most_range_ok else 'Inactive'})"
@@ -1078,7 +1086,7 @@ try:
 
                 indicators_ok = hour_chop_ok and sum_ok and chop_ok and chop_trend_ok and cci_ok and adx_ok and adx_trend_ok and macd_ok and atr_ok and candle_ok
 
-                strategy_triggered = rule_least_diff_met and most_range_ok and indicators_ok
+                strategy_triggered = rule_least_diff_met and least_pct_ok and most_range_ok and indicators_ok
                 spot_matches_entry = (last_digit is not None) and all_below_threshold and (last_digit in TARGET_ENTRY_DIGITS)
                 prev_ok = (prev_digit is not None) and (PREV_DIGIT_MIN <= prev_digit <= PREV_DIGIT_MAX)
 
@@ -1129,7 +1137,7 @@ try:
                     signal_msg = f"Entry digit {last_digit} hit but skipped (Digits 8, 9 must all be < {ENTRY_THRESHOLD}%) | {score_summary}"
                 elif strategy_triggered and spot_matches_entry:
                     signal_msg = f"Entry digit {last_digit} hit but previous tick's last digit is {prev_digit} (needs {PREV_DIGIT_MIN}-{PREV_DIGIT_MAX}) - skipped | {score_summary}"
-                elif rule_least_diff_met and most_range_ok and not indicators_ok:
+                elif rule_least_diff_met and least_pct_ok and most_range_ok and not indicators_ok:
                     reasons = []
                     if not sum_ok:
                         if sum_change is None:
@@ -1185,7 +1193,7 @@ try:
                 elif strategy_triggered:
                     signal_msg = f"Strategy Ready (Least2 Diff: {diff_least_val:.1f}%)... Waiting for Digits 8, 9 < {ENTRY_THRESHOLD}% & Spot Match | {score_summary}"
                 else:
-                    signal_msg = f"Waiting... (Least Diff >{LEAST_PCT_DIFF_MIN}%: {rule_least_diff_met}, Most digit OK: {most_range_ok}, Sum OK: {sum_ok}, 1h CHOP OK: {hour_chop_ok}, CHOP OK: {chop_ok}, CHOP Trend OK: {chop_trend_ok}, CCI OK: {cci_ok}, ADX OK: {adx_ok}, ADX Trend OK: {adx_trend_ok}, MACD OK: {macd_ok}, ATR OK: {atr_ok}, Candle OK: {candle_ok}) | {score_summary}"
+                    signal_msg = f"Waiting... (Least Diff >{LEAST_PCT_DIFF_MIN}%: {rule_least_diff_met}, Least Below {LEAST_PCT_MAX}%: {least_pct_ok}, Most digit OK: {most_range_ok}, Sum OK: {sum_ok}, 1h CHOP OK: {hour_chop_ok}, CHOP OK: {chop_ok}, CHOP Trend OK: {chop_trend_ok}, CCI OK: {cci_ok}, ADX OK: {adx_ok}, ADX Trend OK: {adx_trend_ok}, MACD OK: {macd_ok}, ATR OK: {atr_ok}, Candle OK: {candle_ok}) | {score_summary}"
 
                 print(f"{spot_str}  ||  {digits_output}  ||  {entry_str}  ||  {sum_str}  ||  {diff_str}  ||  {most_str}  ||  {chop_str}  ||  {hour_chop_str}  ||  {cci_str}  ||  {adx_str}  ||  {macd_str}  ||  {atr_str}  ||  {candle_str}  ||  {signal_msg}")
             else:
