@@ -33,7 +33,7 @@ MOST_DIGIT_MAX = 9              # MOST_DIGIT_MIN and MOST_DIGIT_MAX
 
 # --- CHOP / STABILITY CONFIGURATION (read from the TradingView/chart tab) ---
 CHOP_MIN = 48.0                 # CHOP must be between CHOP_MIN and CHOP_MAX (inclusive)
-CHOP_MAX = 55.0
+CHOP_MAX = 54.0
 
 # --- CHOP TREND RULE: only trade when CHOP is rising or flat (not falling) ---
 # Compares the newest CHOP reading with the previous one (one chart check apart, see TV_CHECK_INTERVAL).
